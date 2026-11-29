@@ -29,6 +29,17 @@ export type EmploymentCommand=
  |{type:'payPayroll';payload:{id:string;payrollId:string;kind:'salary'|'epf'|'etf';amount:number;date:string;accountId:string;note:string}}
  |{type:'addAdvance';payload:{id:string;employeeId:string;amount:number;date:string;accountId:string;note:string}}
 export const hrTypes=['saveEmployee','setAttendance','approvePayroll','voidPayroll','payPayroll','addAdvance']
+export function attendanceReminder(hr: Employment, day: string) {
+  const active = hr.employees.filter(employee => employee.active)
+  const eligible = active.filter(employee => employee.joined <= day)
+  const recorded = new Set(hr.attendance.filter(entry => entry.date === day).map(entry => entry.employeeId))
+  const protectedEmployees = new Set(hr.payrolls.filter(run => run.status === 'approved' && run.month === day.slice(0, 7) + '-01').map(run => run.employeeId))
+  const missing = eligible.filter(employee => !recorded.has(employee.id))
+  const unmarked = missing.filter(employee => !protectedEmployees.has(employee.id)).sort((a, b) => a.name.localeCompare(b.name))
+  return {unmarked, locked: missing.length - unmarked.length, marked: eligible.length - missing.length,
+    earliest: active.map(employee => employee.joined).sort()[0]}
+}
+
 export function monthEnd(value:string){const d=new Date(value+'T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+1,0);return d.toISOString().slice(0,10)}
 export function monthDates(value:string){const end=Number(monthEnd(value).slice(-2));return Array.from({length:end},(_,i)=>value.slice(0,8)+String(i+1).padStart(2,'0'))}
 export function availableAdvance(hr:Employment,employeeId:string,period:string){return hr.advances.filter(a=>a.employeeId===employeeId&&a.date<=monthEnd(period)).reduce((n,a)=>n+a.amount,0)-hr.payrolls.filter(p=>p.employeeId===employeeId&&p.status==='approved').reduce((n,p)=>n+p.calculation.advance,0)}

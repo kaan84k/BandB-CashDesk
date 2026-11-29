@@ -1,7 +1,7 @@
 import { describe,it,expect } from 'vitest'
 import { createDemo,DEMO_USER } from '../src/lib/seed'
 import { applyCommand,today,addDays } from '../src/lib/domain'
-import { calculatePayroll,emptyEmployment,availableAdvance,monthEnd,type Employee,type PayrollInput } from '../src/lib/employment'
+import { attendanceReminder,calculatePayroll,emptyEmployment,availableAdvance,monthEnd,type Employee,type PayrollInput } from '../src/lib/employment'
 const period=today().slice(0,7)+'-01'
 export function employeeFixture():Employee{return {id:crypto.randomUUID(),branchId:createDemo().branches[0].id,name:'Cashier employee',phone:'0771234567',joined:'2026-01-01',active:true,payType:'monthly',rate:5000000,allowance:0,workingDays:26,leaveAllowance:14,epfEnabled:true,etfEnabled:true,employeeRate:800,employerRate:1200,etfRate:300}}
 export function payrollFixture(e:Employee):PayrollInput{return {id:crypto.randomUUID(),employeeId:e.id,month:period,workingDays:26,scheduledDays:26,allowance:0,eligible:5000000,advance:0,other:0,note:''}}
@@ -37,4 +37,18 @@ describe('owner-managed employment',()=>{
   expect(()=>calculatePayroll(hr,e,{...p,advance:1})).toThrow('advances')
   expect(monthEnd('2024-02-01')).toBe('2024-02-29');expect(availableAdvance(hr,e.id,period)).toBe(0)
  })
+})
+
+it('offers attendance quick actions only after joining and outside approved payroll',()=>{
+  const employee=employeeFixture(),day=today()
+  let data=applyCommand(createDemo(),{type:'saveEmployee',payload:employee},DEMO_USER)
+  expect(attendanceReminder(data.employment,addDays(employee.joined,-1)).unmarked).toEqual([])
+  expect(attendanceReminder(data.employment,day)).toMatchObject({unmarked:[employee],locked:0})
+  expect(data.employment.attendance).toEqual([])
+  const payroll=payrollFixture(employee)
+  data=applyCommand(data,{type:'approvePayroll',payload:{...payroll,expected:calculatePayroll(data.employment,employee,payroll)}},DEMO_USER)
+  expect(attendanceReminder(data.employment,day)).toMatchObject({unmarked:[],locked:1})
+  expect(()=>applyCommand(data,{type:'setAttendance',payload:{
+    id:crypto.randomUUID(),employeeId:employee.id,from:day,to:day,status:'present',note:'',
+  }},DEMO_USER)).toThrow('locked by approved payroll')
 })

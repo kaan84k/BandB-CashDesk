@@ -107,7 +107,7 @@ export function createCafePdf(data: Snapshot, from: string, to: string, generate
   const days = dailyCashRows(data, from, to).reverse()
   grid({
     title: 'Daily opening and closing cash',
-    note: 'Daily balances are not added together. The totals row includes cash movements only. Not counted means the day is still open.',
+    note: 'Daily balances are shown per date. Period totals cover cash movements. Owner withdrawals appear in Cashbook entries.',
     headers: ['Date', 'Opening\ncash', 'Cash\nincome', 'Cash\nexpenses', 'To\nbank', 'To\nsafe', 'Expected\nclosing', 'Counted\nclosing', 'Closing\ndifference'],
     widths: [26, 30, 29, 29, 30, 30, 33, 33, 29], amounts: [1, 2, 3, 4, 5, 6, 7, 8],
     rows: days.map(d => [date(d.date), money(d.opening), money(d.income), money(d.expenses), money(d.bankDeposits), money(d.safeDeposits), money(d.expected), d.closing === null ? 'Not counted' : money(d.closing), d.variance === null ? '--' : money(d.variance)]),
@@ -135,13 +135,13 @@ export function createCafePdf(data: Snapshot, from: string, to: string, generate
   })
   const entries = cashbookRows(data).filter(t => t.date >= from && t.date <= to).reverse()
   grid({
-    title: 'Cashbook entries', note: 'In / out includes physical cash-count adjustments. Transfers appear once in Moved, separate from in / out. The summary includes operating entries only.',
+    title: 'Cashbook entries', note: 'In / out includes physical cash-count adjustments. Transfers and owner withdrawals appear in Moved. The summary includes operating entries only.',
     headers: ['Date', 'Entry type', 'Description', 'Account / route', 'In', 'Out', 'Moved'], widths: [26, 28, 80, 63, 24, 24, 24], amounts: [4, 5, 6],
     rows: entries.map(t => {
       const transfer = data.transfers.find(move => move.id === t.transferId)
-      return [date(t.date), t.transferId ? 'Transfer' : t.cashDayId ? 'Cash count' : label(t.type), t.description,
+      return [date(t.date), t.ownerWithdrawal ? 'Owner withdrawal' : t.transferId ? 'Transfer' : t.cashDayId ? 'Cash count' : label(t.type), t.description,
         transfer ? `${account(transfer.fromAccountId)} to ${account(transfer.toAccountId)}` : account(t.accountId),
-        !t.transferId && t.type === 'income' ? money(t.amount) : '--', !t.transferId && t.type === 'expense' ? money(t.amount) : '--', t.transferId ? money(t.amount) : '--']
+        !t.transferId && t.type === 'income' ? money(t.amount) : '--', !t.transferId && !t.ownerWithdrawal && t.type === 'expense' ? money(t.amount) : '--', t.transferId || t.ownerWithdrawal ? money(t.amount) : '--']
     }),
     empty: 'No cashbook entries were recorded in this period.',
   })

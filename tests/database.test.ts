@@ -7,7 +7,7 @@ const id=(n:number)=>`10000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const OWNER=id(1),STAFF=id(2),MANAGER=id(3),OUTSIDER=id(4),CO=id(10),OTHER=id(11),BR=id(20),BR2=id(21),FOREIGN=id(22),BANK=id(30),CASH=id(31),BANK2=id(32),FOREIGN_BANK=id(33)
 let db:PGlite
 async function login(user=OWNER){await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[user]);await db.exec('set role authenticated')}
-async function mutate(type:string,payload:Record<string,unknown>){return db.query('select public.cashdesk_mutate($1::jsonb)',[JSON.stringify({type,payload})])}
+async function mutate(type:string,payload:Record<string,unknown>,requestId?:string){return db.query('select public.cashdesk_mutate($1::jsonb)',[JSON.stringify({type,payload,requestId})])}
 async function snapshot(){const r=await db.query<{data:unknown}>('select public.cashdesk_snapshot() as data');return validateSnapshot(r.rows[0].data)}
 const cheque=(overrides:Record<string,unknown>={})=>({id:crypto.randomUUID(),branchId:BR,accountId:BANK,number:'001100',type:'issued',payee:'Test supplier',supplierId:null,bank:'Test Bank',amount:125050,issueDate:today(),dueDate:addDays(today(),3),status:'issued',notes:'',...overrides})
 const transaction=(overrides:Record<string,unknown>={})=>({id:crypto.randomUUID(),branchId:BR,accountId:BANK,type:'income',amount:10001,category:'Business sales',description:'Test sale',date:today(),method:'cash',supplierId:null,chequeId:null,...overrides})
@@ -57,7 +57,7 @@ describe('connected startup and safe financial retries',()=>{
   it('exposes only the schema version to anonymous health checks',async()=>{
     await db.exec('reset role;set role anon')
     const result=await db.query<{health:unknown}>('select public.cashdesk_health() as health')
-    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:7})
+    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:8})
     await expect(db.query('select public.cashdesk_workspace_state()')).rejects.toThrow('permission denied')
   })
   it('reports missing branch access separately from first-run setup',async()=>{
@@ -375,4 +375,72 @@ it('logs attendance corrections privately and requires a correction note',async(
  await mutate('setAttendance',{...mark,id:crypto.randomUUID(),status:'absent',note:'Corrected after checking the roster'})
  const hr=(await snapshot()).employment;expect(hr.changes).toHaveLength(2);expect(hr.changes[0].before[0].status).toBe('present');expect(hr.changes[0].after[0].status).toBe('absent')
  await login(MANAGER);expect((await db.query('select * from public.employee_attendance_changes')).rows).toHaveLength(0)
+})
+
+describe('private cashbooks and itemized supplier purchases',()=>{
+  it('isolates personal data even between owners and links a withdrawal without adding an operating expense',async()=>{
+    const accountId=crypto.randomUUID(), expenseId=crypto.randomUUID(), withdrawalId=crypto.randomUUID()
+    await mutate('addPersonalAccount',{id:accountId,name:'Private wallet',openingBalance:15000})
+    await mutate('addPersonalExpense',{id:expenseId,accountId,date:today(),category:'Groceries',description:'Private note',amount:1000})
+    const withdrawal={id:withdrawalId,accountId,businessAccountId:BANK,branchId:BR,date:today(),amount:5000}
+    await mutate('addOwnerWithdrawal',withdrawal)
+    await mutate('addOwnerWithdrawal',withdrawal)
+    const s=await snapshot()
+    expect(s.personal.entries).toHaveLength(2)
+    const link=s.personal.entries.find(e=>e.id===withdrawalId)!
+    expect(s.transactions).toEqual([expect.objectContaining({id:link.businessTransactionId,amount:5000,ownerWithdrawal:true})])
+    const {balance,isOperating}=await import('../src/lib/domain')
+    const {personalMonthlyReport}=await import('../src/lib/cashbooks')
+    expect(s.transactions.filter(isOperating)).toHaveLength(0)
+    expect(balance(s.accounts.find(a=>a.id===BANK)!,s.transactions)).toBe(9995000)
+    expect(personalMonthlyReport(s.personal,today().slice(0,7))).toMatchObject({opening:15000,received:5000,spent:1000,closing:19000})
+    await mutate('setMemberRole',{id:MANAGER,role:'owner'})
+    await login(MANAGER)
+    expect((await snapshot()).personal).toEqual({accounts:[],entries:[]})
+    expect((await db.query('select * from public.personal_entries')).rows).toHaveLength(0)
+    expect((await snapshot()).transactions[0]).toMatchObject({id:link.businessTransactionId,description:'Owner withdrawal'})
+    await expect(mutate('addPersonalExpense',{id:crypto.randomUUID(),accountId,date:today(),category:'Other',description:'Unauthorized',amount:1000})).rejects.toThrow('your personal cashbook')
+  })
+
+  it('rolls back both sides of a withdrawal when the business cash day is closed',async()=>{
+    const accountId=crypto.randomUUID()
+    await mutate('addPersonalAccount',{id:accountId,name:'Private wallet',openingBalance:0})
+    await expect(mutate('addOwnerWithdrawal',{id:crypto.randomUUID(),accountId,businessAccountId:CASH,branchId:BR,date:today(),amount:1000})).rejects.toThrow('Closed days')
+    const s=await snapshot()
+    expect(s.transactions).toHaveLength(0)
+    expect(s.personal.entries).toHaveLength(0)
+  })
+
+  it('recomputes line totals and creates one expense whether saved paid or paid separately',async()=>{
+    const items=[{name:'Flour',quantity:2.5,unitPrice:1001},{name:'Packaging',quantity:3,unitPrice:499}]
+    const purchase={id:crypto.randomUUID(),branchId:BR,accountId:BANK,supplier:'Mill',date:today(),paid:true,items,total:1}
+    await login(STAFF)
+    await mutate('addSupplierPurchase',purchase)
+    await mutate('addSupplierPurchase',purchase)
+    expect((await db.query('select * from public.supplier_purchases')).rows).toHaveLength(0)
+    await login()
+    const unpaid={...purchase,id:crypto.randomUUID(),date:addDays(today(),-1),paid:false}
+    await mutate('addSupplierPurchase',unpaid)
+    let s=await snapshot()
+    expect(s.purchases.find(p=>p.id===unpaid.id)?.transactionId).toBeNull()
+    expect(s.transactions).toEqual([expect.objectContaining({id:purchase.id,amount:4000,type:'expense',category:'Supplier purchase'})])
+    const payment={id:unpaid.id,accountId:BANK,date:today()}
+    const requestId=crypto.randomUUID()
+    await mutate('paySupplierPurchase',payment,requestId)
+    await mutate('paySupplierPurchase',payment,requestId)
+    await expect(mutate('paySupplierPurchase',payment)).rejects.toThrow('already paid')
+    s=await snapshot()
+    expect(s.purchases.find(p=>p.id===unpaid.id)).toMatchObject({items,paidDate:today(),transactionId:unpaid.id})
+    expect(s.transactions).toHaveLength(2)
+    expect(s.transactions.find(t=>t.id===unpaid.id)?.amount).toBe(4000)
+  })
+
+  it('rejects invalid item quantities and rolls back purchase records when payment cannot be posted',async()=>{
+    const purchase={id:crypto.randomUUID(),branchId:BR,accountId:CASH,supplier:'Mill',date:today(),paid:true,items:[{name:'Flour',quantity:1,unitPrice:12000}]}
+    await expect(mutate('addSupplierPurchase',{...purchase,items:[{...purchase.items[0],quantity:0.0001}]})).rejects.toThrow('three decimal places')
+    await expect(mutate('addSupplierPurchase',purchase)).rejects.toThrow('Closed days')
+    const s=await snapshot()
+    expect(s.purchases).toHaveLength(0)
+    expect(s.transactions).toHaveLength(0)
+  })
 })

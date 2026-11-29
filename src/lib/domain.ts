@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { employmentSchema, emptyEmployment, hrTypes, applyEmploymentCommand, type EmploymentCommand } from './employment'
 
+import { personalCashbookSchema, personalAccountSchema, personalExpenseSchema, withdrawalSchema, purchaseSchema, purchaseInputSchema, purchasePaymentSchema, purchaseTotal, type CashbookCommand } from './cashbooks'
+
 export const roles = ['owner', 'manager', 'staff'] as const
 export const chequeStatuses = ['issued', 'received', 'presented', 'cleared', 'returned', 'cancelled'] as const
 export const categories = ['Sales', 'Other income', 'Supplier purchase', 'Rent', 'Electricity & water', 'Staff pay', 'Transport', 'Other expense'] as const
@@ -10,7 +12,7 @@ const money = z.number().int().nonnegative().max(999_999_999_999)
 const positiveMoney = money.positive('Amount must be greater than zero')
 const name = z.string().trim().min(1).max(160)
 export const accountSchema = z.object({ id, branchId: id, name, type: z.enum(['bank', 'cash', 'safe', 'petty']), openingBalance: z.number().int().min(-999_999_999_999).max(999_999_999_999), bank: z.string().max(160).default('') }).refine(a=>a.type!=='bank'||a.bank.trim().length>0,{message:'Bank name is required',path:['bank']})
-export const transactionSchema = z.object({ id, branchId: id, accountId: id, type: z.enum(['income', 'expense']), amount: positiveMoney, category: name, description: name, date, supplierId: id.nullable(), chequeId: id.nullable(), method: z.enum(['cash', 'card', 'transfer', 'cheque']), transferId:id.nullish(), cashDayId:id.nullish(), countKind:z.enum(['opening','closing']).nullish() })
+export const transactionSchema = z.object({ id, branchId: id, accountId: id, type: z.enum(['income', 'expense']), amount: positiveMoney, category: name, description: name, date, supplierId: id.nullable(), chequeId: id.nullable(), method: z.enum(['cash', 'card', 'transfer', 'cheque']), transferId:id.nullish(), cashDayId:id.nullish(), countKind:z.enum(['opening','closing']).nullish(), ownerWithdrawal:z.boolean().optional() })
 export const chequeSchema = z.object({ id, branchId: id, accountId: id, number: z.string().trim().regex(/^[A-Za-z0-9-]{1,30}$/, 'Use letters, numbers or hyphens'), type: z.enum(['issued', 'received']), payee: name, supplierId: id.nullable(), bank: name, amount: positiveMoney, issueDate: date, dueDate: date, status: z.enum(chequeStatuses), notes: z.string().max(1000).default('') }).refine(c => c.dueDate >= c.issueDate, { message: 'Due date must be on or after issue date', path: ['dueDate'] }).refine(c=>!['issued','received'].includes(c.status)||c.status===c.type,{message:'Status does not match cheque direction',path:['status']}).refine(c=>c.type==='issued'||c.supplierId===null,{message:'Received cheques cannot pay a supplier',path:['supplierId']})
 export const supplierSchema = z.object({ id, branchId: id, name, contact: z.string().max(160), phone: z.string().max(40), email: z.union([z.literal(''), z.email()]), terms: z.number().int().min(0).max(365) })
 export const invoiceSchema = z.object({ id, branchId: id, supplierId: id, reference: name, amount: positiveMoney, date, dueDate: date }).refine(i => i.dueDate >= i.date, {message: 'Due date must follow invoice date', path:['dueDate']})
@@ -20,6 +22,8 @@ export const snapshotSchema = z.object({
   version: z.literal(1),
   companyName: name.optional(),
   employment: employmentSchema.default(emptyEmployment),
+  personal: personalCashbookSchema.default(() => ({accounts: [], entries: []})),
+  purchases: z.array(purchaseSchema).default([]),
   branches: z.array(z.object({ id, name, location: z.string() })).min(1),
   accounts: z.array(accountSchema), transactions: z.array(transactionSchema), cheques: z.array(chequeSchema),
   suppliers: z.array(supplierSchema), invoices: z.array(invoiceSchema),
@@ -50,6 +54,7 @@ export type Command = (
   | { type: 'removeMember'; payload: {id:string} }
   | { type: 'setMemberRole'; payload: { id: string; role: Role } }
 | EmploymentCommand
+| CashbookCommand
 ) & { requestId?: string }
 
 export function today(): string {
@@ -114,6 +119,33 @@ export function validateSnapshot(input: unknown): Snapshot {
   }
   for (const t of s.transactions) if ((t.chequeId && !s.cheques.some(c=>c.id===t.chequeId)) || (t.method==='cheque' && !t.chequeId)) throw new Error('Invalid cheque movement')
   validateCafeRecords(s)
+  for (const t of s.transactions.filter(t => t.ownerWithdrawal)) {
+    if (t.type !== 'expense' || t.method !== 'transfer' || t.transferId || t.cashDayId || t.chequeId || t.supplierId) throw new Error('Invalid owner withdrawal')
+  }
+  for (const records of [s.personal.accounts, s.personal.entries, s.purchases]) {
+    if (!unique(records)) throw new Error('Duplicate cashbook record IDs')
+  }
+  const currentDay = today()
+  const transactionsById = new Map(s.transactions.map(t => [t.id, t]))
+  const personalAccounts = new Set(s.personal.accounts.map(a => a.id))
+  const linkedWithdrawals = new Set<string>()
+  for (const entry of s.personal.entries) {
+    if (!personalAccounts.has(entry.accountId) || entry.date > currentDay) throw new Error('Invalid personal cashbook entry')
+    if (!entry.businessTransactionId) continue
+    if (linkedWithdrawals.has(entry.businessTransactionId)) throw new Error('Duplicate linked owner withdrawal')
+    linkedWithdrawals.add(entry.businessTransactionId)
+    const linked = transactionsById.get(entry.businessTransactionId)
+    if (linked && (!linked.ownerWithdrawal || linked.amount !== entry.amount || linked.date !== entry.date)) throw new Error('Invalid linked owner withdrawal')
+  }
+  for (const purchase of s.purchases) {
+    if (!s.accounts.some(a => a.id === purchase.accountId && a.branchId === purchase.branchId) || purchase.date > currentDay) throw new Error('Invalid purchase account or date')
+    const total = purchaseTotal(purchase.items)
+    if (!purchase.transactionId) continue
+    const linked = transactionsById.get(purchase.transactionId)
+    if (!linked || linked.id !== purchase.id || !isOperating(linked) || linked.type !== 'expense' ||
+      linked.category !== 'Supplier purchase' || linked.amount !== total || linked.date !== purchase.paidDate ||
+      linked.accountId !== purchase.accountId) throw new Error('Invalid linked purchase expense')
+  }
   return s
 }
 export function applyCommand(data: Snapshot, command: Command, actor: {id:string; role:Role; name:string}): Snapshot {
@@ -126,13 +158,36 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
     applyEmploymentCommand(next,command as EmploymentCommand,today(),actor.name,payment=>{const paid=applyCommand(next,payment,actor);Object.assign(next,paid)})
   } else if (command.type === 'addTransaction') {
     const t = transactionSchema.parse(command.payload)
-    if (t.transferId||t.cashDayId) throw new Error('Use the money transfer or daily cash form for these entries')
-    requireOpenCashDay(next,t.accountId,t.date)
-    if (t.chequeId || t.method==='cheque') throw new Error('Record cheque movements through cheque clearance')
-    const payingAccount=next.accounts.find(a=>a.id===t.accountId)
-    if(t.type==='expense'&&payingAccount&&['cash','safe'].includes(payingAccount.type)&&balanceOn(payingAccount,next.transactions,t.date)<t.amount)throw new Error('There is not enough money in that cash drawer or safe')
-    if (t.date > today()) throw new Error('Actual movements cannot be dated in the future')
-    next.transactions.unshift(t)
+    if (t.ownerWithdrawal) throw new Error('Use the owner withdrawal form')
+    recordTransaction(next, t)
+  } else if (command.type === 'addPersonalAccount') {
+    if (actor.role === 'staff') throw new Error('Personal cashbook access required')
+    next.personal.accounts.push(personalAccountSchema.parse(command.payload))
+    return validateSnapshot(next)
+  } else if (command.type === 'addPersonalExpense') {
+    if (actor.role === 'staff') throw new Error('Personal cashbook access required')
+    next.personal.entries.unshift({...personalExpenseSchema.parse(command.payload), kind: 'expense', businessTransactionId: null})
+    return validateSnapshot(next)
+  } else if (command.type === 'addOwnerWithdrawal') {
+    if (actor.role !== 'owner') throw new Error('Only an owner can record a withdrawal')
+    const withdrawal = withdrawalSchema.parse(command.payload)
+    const businessTransactionId = crypto.randomUUID()
+    recordTransaction(next, {id: businessTransactionId, branchId: withdrawal.branchId, accountId: withdrawal.businessAccountId,
+      amount: withdrawal.amount, date: withdrawal.date, category: 'Owner withdrawal', description: 'Owner withdrawal',
+      type: 'expense', method: 'transfer', supplierId: null, chequeId: null, ownerWithdrawal: true})
+    next.personal.entries.unshift({id: withdrawal.id, accountId: withdrawal.accountId, date: withdrawal.date,
+      amount: withdrawal.amount, kind: 'withdrawal', category: 'Owner withdrawal', description: 'From business', businessTransactionId})
+    next.audit.unshift({id: crypto.randomUUID(), action: command.type, entityId: businessTransactionId, at: new Date().toISOString(), actor: actor.name})
+    return validateSnapshot(next)
+  } else if (command.type === 'addSupplierPurchase' || command.type === 'paySupplierPurchase') {
+    if (command.type === 'addSupplierPurchase') {
+      const {paid, ...purchase} = purchaseInputSchema.parse(command.payload)
+      next.purchases.unshift({...purchase, transactionId: null, paidDate: null})
+      if (paid) payPurchase(next, purchase.id, purchase.accountId, purchase.date)
+    } else {
+      const payment = purchasePaymentSchema.parse(command.payload)
+      payPurchase(next, payment.id, payment.accountId, payment.date)
+    }
   } else if (command.type === 'addCheque') {
     const c = chequeSchema.parse(command.payload)
     if (c.status !== c.type) throw new Error('New cheques must start as issued or received')
@@ -167,7 +222,31 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
   return validateSnapshot(next)
 }
 
-export function isOperating(t:Transaction) { return !t.transferId && !t.cashDayId }
+function recordTransaction(data: Snapshot, t: Transaction) {
+  if (t.transferId || t.cashDayId) throw new Error('Use the money transfer or daily cash form for these entries')
+  requireOpenCashDay(data, t.accountId, t.date)
+  if (t.chequeId || t.method === 'cheque') throw new Error('Record cheque movements through cheque clearance')
+  const account = data.accounts.find(a => a.id === t.accountId)
+  if (t.type === 'expense' && account && ['cash', 'safe'].includes(account.type) && balanceOn(account, data.transactions, t.date) < t.amount) {
+    throw new Error('There is not enough money in that cash drawer or safe')
+  }
+  if (t.date > today()) throw new Error('Actual movements cannot be dated in the future')
+  data.transactions.unshift(t)
+}
+
+function payPurchase(data: Snapshot, id: string, accountId: string, date: string) {
+  const purchase = data.purchases.find(p => p.id === id)
+  if (!purchase || purchase.transactionId) throw new Error('Purchase is already paid or unavailable')
+  if (date < purchase.date) throw new Error('Payment date cannot be before the purchase date')
+  const account = data.accounts.find(a => a.id === accountId && a.branchId === purchase.branchId)
+  if (!account) throw new Error('Choose a payment account in your business')
+  recordTransaction(data, {id, branchId: purchase.branchId, accountId, date, type: 'expense',
+    amount: purchaseTotal(purchase.items), category: 'Supplier purchase', description: purchase.supplier,
+    method: account.type === 'bank' ? 'transfer' : 'cash', supplierId: null, chequeId: null})
+  Object.assign(purchase, {accountId, paidDate: date, transactionId: id})
+}
+
+export function isOperating(t:Transaction) { return !t.transferId && !t.cashDayId && !t.ownerWithdrawal }
 export function balanceOn(account:Account,transactions:Transaction[],day:string,before=false) { return balance(account,transactions.filter(t=>before?t.date<day:t.date<=day)) }
 export function requireOpenCashDay(data:Snapshot,accountId:string,day:string) {
   const account=data.accounts.find(a=>a.id===accountId)
@@ -240,7 +319,7 @@ export function dailyCashRows(data:Snapshot,from:string,to:string) {
     const tx=data.transactions.filter(t=>t.accountId===cash.id&&t.date===d.date)
     const transfers=data.transfers.filter(t=>t.date===d.date)
     const outTo=(type:string)=>transfers.filter(t=>t.fromAccountId===cash.id&&data.accounts.find(a=>a.id===t.toAccountId)?.type===type).reduce((n,t)=>n+t.amount,0)
-    return {...d,income:tx.filter(t=>isOperating(t)&&t.type==='income').reduce((n,t)=>n+t.amount,0),expenses:tx.filter(t=>isOperating(t)&&t.type==='expense').reduce((n,t)=>n+t.amount,0),bankDeposits:outTo('bank'),safeDeposits:outTo('safe'),expected:d.expectedClosing??balanceOn(cash,data.transactions,d.date),variance:d.closing===null?null:d.closing-d.expectedClosing!}
+    return {...d,income:tx.filter(t=>isOperating(t)&&t.type==='income').reduce((n,t)=>n+t.amount,0),expenses:tx.filter(t=>isOperating(t)&&t.type==='expense').reduce((n,t)=>n+t.amount,0),withdrawals:tx.filter(t=>t.ownerWithdrawal).reduce((n,t)=>n+t.amount,0),bankDeposits:outTo('bank'),safeDeposits:outTo('safe'),expected:d.expectedClosing??balanceOn(cash,data.transactions,d.date),variance:d.closing===null?null:d.closing-d.expectedClosing!}
   })
 }
 export function cashbookRows(data:Snapshot,accountId='all') {

@@ -31,6 +31,14 @@ Approval locks that month’s attendance and does not move money. Record full or
 
 Employee records and payroll are private to business owners, enforced by database permissions. Managers retain their financial cashbook access but cannot read employee details; data-entry users cannot access employee records.
 
+## Personal cashbook and supplier purchases
+
+Use the **Business / Personal** switch to open your private cashbook. Owners and managers can add personal payment accounts, enter expenses, and review a monthly report by category. An owner can move money from a business account into a personal account with **Owner withdrawal**. Both balances update together. The withdrawal is shown separately from business operating expenses, and connected business backups exclude personal records.
+
+Open **Reminders** to see active employees with unmarked attendance and select a status for each employee. Choose an earlier date to fill gaps from each employee’s joining date. Approved salary months remain locked.
+
+Open **Supplier purchases** or select **Supplier purchase** from Today or Cashbook to enter item quantities and prices. A paid purchase creates one linked business expense. An unpaid purchase stays available for review and can be marked paid later.
+
 ## Important money rules
 
 - Transfers move money between accounts. They do **not** count as sales or expenses, and do not change your total money.
@@ -65,7 +73,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY
 
 Vercel builds require a configured Supabase connection. An intentional hosted demo requires `VITE_CASHDESK_DEMO=true`; a production build no longer silently falls back to browser-only records.
 
-Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 7** adds owner-only employees, attendance and payroll to the daily cashbook, bank/safe transfers, private data-entry access, invitations and protected user removal. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
+Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 8** adds private cashbooks, linked owner withdrawals and itemized supplier purchases. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
 
 For a new cafe, sign up or create an Auth user, verify the email, sign in, and complete the short cafe setup. Enter starting bank/safe balances; count your cash drawer when opening the first day. Owners invite teammates from **Team & access**. No sample transactions are uploaded to a connected business.
 

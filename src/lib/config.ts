@@ -1,4 +1,4 @@
-export const REQUIRED_SCHEMA_VERSION = 7
+export const REQUIRED_SCHEMA_VERSION = 8
 
 export type PublicConfig = {
   mode: 'connected' | 'demo' | 'error'

@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CalendarDays, Check, CheckCircle2, ChevronRight, ClipboardPenLine, LockKeyhole, LogOut, ReceiptText, RefreshCw, ShieldCheck } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, ArrowLeftRight, CalendarDays, Check, CheckCircle2, ChevronRight, ClipboardPenLine, LockKeyhole, LogOut, ReceiptText, RefreshCw, ShieldCheck, ShoppingBag } from 'lucide-react'
 import { supabase, useStore } from '../lib/store'
 import { parseMoney, today, type Command } from '../lib/domain'
+import { SupplierPurchaseForm } from '../components/SupplierPurchase'
 import { errorMessage } from '../components/EntryForm'
 
 type Kind='income'|'expense'|'transfer'|'cheque'|'day'
@@ -11,6 +12,7 @@ export default function StaffEntry(){
   const {entryData:ctx,execute,busy,syncError,online,refresh,syncing,setRecovery}=useStore()
   const location=useLocation(),navigate=useNavigate()
   const [kind,setKind]=useState<Kind>('income'),[formKey,setFormKey]=useState(0),[error,setError]=useState(''),[confirmation,setConfirmation]=useState('')
+  const [purchaseOpen,setPurchaseOpen]=useState(false)
   const [requestId,setRequestId]=useState(()=>crypto.randomUUID()),[direction,setDirection]=useState<'issued'|'received'>('issued')
   useEffect(()=>{if(location.pathname!=='/entry')navigate('/entry',{replace:true})},[location.pathname,navigate])
   if(!ctx)return null
@@ -42,7 +44,7 @@ export default function StaffEntry(){
     <header className="staff-header"><a href="/entry" className="brand"><img src="/favicon.svg" alt="" width="36" height="36"/><div><strong>Cashflow</strong><small>WORKSPACE</small></div></a><div className="staff-user"><span className="access-pill"><ShieldCheck size={13}/>Data-entry access</span><span>{ctx.user.name}</span><button className="icon-button" aria-label="Change password" onClick={()=>setRecovery(true)}><LockKeyhole size={17}/></button><button className="icon-button" aria-label="Sign out" onClick={()=>void supabase!.auth.signOut()}><LogOut size={18}/></button></div></header>
     <main className="staff-main"><div className="staff-breadcrumb">{ctx.cafe.name}<ChevronRight size={13}/><span>Data entry</span></div><div className="staff-heading"><div><span className="eyebrow">DAILY OPERATIONS</span><h1>Let’s record your next entry.</h1><p>One workspace. Simple, accurate records for your business.</p></div><span className="secure-indicator"><span className="status-dot"/>{online&&!syncError?'Connected workspace':'Connection interrupted'}</span></div>
       {(!online||syncError)&&<div className="connection-banner" role="alert"><div><strong>{!online?'You’re offline. Your form is kept.':'Refresh your connection before saving.'}</strong><p>{syncError}</p></div><button className="button secondary" disabled={!online||syncing} onClick={()=>void refresh()}>Retry connection</button></div>}
-      <div className="entry-action-grid">{actions.map(a=><button key={a.id} className={`entry-action ${kind===a.id?'selected':''}`} onClick={()=>choose(a.id)} disabled={busy}><span className="entry-action-icon"><a.icon size={21}/></span><strong>{a.label}</strong><small>{a.hint}</small>{kind===a.id&&<Check size={14} className="selected-check"/>}</button>)}</div>
+      <div className="entry-action-grid">{actions.map(a=><button key={a.id} className={`entry-action ${kind===a.id?'selected':''}`} onClick={()=>choose(a.id)} disabled={busy}><span className="entry-action-icon"><a.icon size={21}/></span><strong>{a.label}</strong><small>{a.hint}</small>{kind===a.id&&<Check size={14} className="selected-check"/>}</button>)}<button className="entry-action" disabled={busy} onClick={()=>setPurchaseOpen(true)}><span className="entry-action-icon"><ShoppingBag size={21}/></span><strong>Supplier purchase</strong><small>Items & payment</small></button></div>
       <div className="staff-work-grid"><section className="panel staff-form-panel"><div className="panel-heading"><div><span className="eyebrow">NEW RECORD</span><h2>{kind==='day'?(active?'Closing cash count':'Opening cash count'):kind==='cheque'?'Register a cheque':kind==='transfer'?'Move money':kind==='income'?'Record income':'Record expense'}</h2><p>{kind==='day'?'Enter the cash you physically counted. Your owner reviews the reconciliation.':'Your entry is saved to the same business your owner manages.'}</p></div><span className="form-step">01 / 01</span></div>
         {confirmation&&<div className="entry-confirmation" role="status"><CheckCircle2 size={20}/><span>{confirmation}</span></div>}
         {error&&<div className="form-error staff-error" role="alert">{error}</div>}
@@ -56,6 +58,6 @@ export default function StaffEntry(){
           <div className="staff-form-footer"><span><ShieldCheck size={14}/>Saved with your name and time</span><button className="button primary" disabled={disabled}>{busy?<RefreshCw size={16} className="spin"/>:<Check size={17}/>} {busy?'Saving entry…':'Save entry'}</button></div>
         </form>}
       </section><aside className="staff-guidance"><div className="panel"><span className="guidance-icon"><ClipboardPenLine size={24}/></span><h2>A clear record, every time.</h2><p>Check the account, amount and date before saving. Your owner will see the entry in the business’s cashbook.</p><ul><li><Check size={14}/>Use “Move money” for bank deposits and safe transfers.</li><li><Check size={14}/>Register a cheque when it is issued or received.</li><li><Check size={14}/>Ask your owner to confirm cheque clearance or correct a saved entry.</li></ul></div><div className="entry-access-note"><ShieldCheck size={19}/><div><strong>Focused access</strong><p>This login is for data entry. Business balances and financial reports are available to the owner.</p></div></div></aside></div>
-    </main><footer className="staff-footer">Cashflow<span>All amounts in LKR · Sri Lanka time</span></footer>
+    </main>{purchaseOpen&&<SupplierPurchaseForm accounts={accounts} onClose={()=>setPurchaseOpen(false)} onSaved={message=>{setError('');setConfirmation(message)}}/>}<footer className="staff-footer">Cashflow<span>All amounts in LKR · Sri Lanka time</span></footer>
   </div>
 }

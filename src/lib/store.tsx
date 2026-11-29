@@ -223,5 +223,5 @@ export function useScope() {
   const d = s.data
   const cafe = s.branch === 'all' ? d.branches[0].id : s.branch
   const within = (item: { branchId: string }) => item.branchId === cafe
-  return { ...d, accounts: d.accounts.filter(within), transactions: d.transactions.filter(within), cheques: d.cheques.filter(within), suppliers: d.suppliers.filter(within), invoices: d.invoices.filter(within), transfers:d.transfers.filter(within), cashDays:d.cashDays.filter(within) }
+  return { ...d, accounts: d.accounts.filter(within), transactions: d.transactions.filter(within), cheques: d.cheques.filter(within), suppliers: d.suppliers.filter(within), invoices: d.invoices.filter(within), transfers:d.transfers.filter(within), purchases:d.purchases.filter(within), cashDays:d.cashDays.filter(within) }
 }
