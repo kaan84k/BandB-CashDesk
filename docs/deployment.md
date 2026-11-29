@@ -17,7 +17,7 @@ Redeploy after changing environment variables: they are compiled into the build.
 
 ## 2. Apply database migrations
 
-Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all eight, through `20261129025446_cashbook_extensions.sql`. Migration 8 adds tables for login-private cashbooks and itemized supplier purchases. It adds no financial movements. Apply it before deploying the frontend that requires schema version 8.
+Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all eight, through `20261129033427_cashbook_extensions.sql`. Migration 8 adds tables for login-private cashbooks and itemized supplier purchases. It adds no financial movements. Apply it before deploying the frontend that requires schema version 8.
 
 If the original two migrations are already applied, apply only the pending migrations. If they were run manually, verify and repair their migration-history entries before using CLI automation. Do not rerun existing setup scripts or mark an unapplied migration as applied.
 
