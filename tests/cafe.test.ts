@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { applyCommand, balance, dailyCashRows, isOperating, today, validateSnapshot, addDays, type Snapshot, type Command } from '../src/lib/domain'
+import { applyCommand, balance, dailyCashRows, cashbookSummary, isOperating, today, validateSnapshot, addDays, type Snapshot, type Command } from '../src/lib/domain'
 import { createDemo, DEMO_USER } from '../src/lib/seed'
 function emptyCafe(){const s=createDemo();s.transactions=[];s.transfers=[];s.cashDays=[];s.cheques=[];s.suppliers=[];s.invoices=[];s.audit=[];s.accounts.forEach(a=>a.openingBalance=a.type==='cash'?100000:a.type==='bank'?500000:0);return s}
 function run(s:Snapshot,type:Command['type'],payload:unknown){return applyCommand(s,{type,payload} as Command,DEMO_USER)}
@@ -38,5 +38,30 @@ describe('one business daily cashbook',()=>{
   it('rejects incomplete transfers and altered cash-count backups',()=>{
     const s=move(open(emptyCafe()),'bank',5000);s.transactions=s.transactions.filter(t=>!(t.transferId&&t.type==='income'));expect(()=>validateSnapshot(s)).toThrow('two matching')
     let other=open(emptyCafe());other=run(other,'closeDay',{id:other.cashDays[0].id,closing:99000,notes:'Missing change'});other.transactions=[];expect(()=>validateSnapshot(other)).toThrow('adjustment does not match')
+  })
+})
+
+it('reconciles the drawer count separately from the selected cashbook balance', () => {
+  let data = open(emptyCafe())
+  const cash = data.accounts.find(account => account.type === 'cash')!
+  const bank = data.accounts.find(account => account.type === 'bank')!
+  const date = today()
+  const start = date.slice(0, 8) + '01'
+  expect(cashbookSummary(data, start, date, cash.id).count).toMatchObject({
+    kind: 'Opening count', actual: 100000, expected: 100000, difference: 0,
+  })
+  data = entry(data, 'income', 50000)
+  data = entry(data, 'expense', 20000)
+  data = move(data, 'bank', 30000)
+  data = run(data, 'closeDay', {id: data.cashDays[0].id, closing: 101000, notes: 'Extra change'})
+  expect(cashbookSummary(data, start, date)).toMatchObject({
+    opening: 600000, income: 50000, expenditure: 20000, closing: 631000, netOther: 1000,
+    count: {date, account: cash.name, kind: 'Closing count', actual: 101000, expected: 100000, difference: 1000},
+  })
+  expect(cashbookSummary(data, start, date, cash.id)).toMatchObject({
+    opening: 100000, closing: 101000, netOther: -29000,
+  })
+  expect(cashbookSummary(data, start, date, bank.id)).toMatchObject({
+    opening: 500000, closing: 530000, income: 0, expenditure: 0, netOther: 30000, count: null,
   })
 })

@@ -325,3 +325,28 @@ export function dailyCashRows(data:Snapshot,from:string,to:string) {
 export function cashbookRows(data:Snapshot,accountId='all') {
   return [...data.transactions].filter(t=>accountId==='all'?!t.transferId||t.type==='expense':t.accountId===accountId).sort((a,b)=>b.date.localeCompare(a.date))
 }
+
+export function cashbookSummary(data: Snapshot, from: string, to: string, accountId = 'all') {
+  const accounts = data.accounts.filter(account => accountId === 'all' || account.id === accountId)
+  const accountIds = new Set(accounts.map(account => account.id))
+  const operating = data.transactions.filter(entry =>
+    accountIds.has(entry.accountId) && entry.date >= from && entry.date <= to && isOperating(entry))
+  const income = operating.filter(entry => entry.type === 'income').reduce((sum, entry) => sum + entry.amount, 0)
+  const expenditure = operating.filter(entry => entry.type === 'expense').reduce((sum, entry) => sum + entry.amount, 0)
+  const opening = accounts.reduce((sum, account) => sum + balanceOn(account, data.transactions, from, true), 0)
+  const closing = accounts.reduce((sum, account) => sum + balanceOn(account, data.transactions, to), 0)
+  const netOther = closing - opening - income + expenditure
+
+  const latestDay = data.cashDays.filter(day => accountIds.has(day.accountId) && day.date >= from && day.date <= to)
+    .sort((a, b) => b.date.localeCompare(a.date))[0]
+  if (!latestDay) return {opening, income, expenditure, closing, netOther, count: null}
+  const actual = latestDay.closing ?? latestDay.opening
+  const expected = latestDay.expectedClosing ?? latestDay.openingLedger
+  const count = {
+    date: latestDay.date,
+    account: accounts.find(account => account.id === latestDay.accountId)!.name,
+    kind: latestDay.closing === null ? 'Opening count' : 'Closing count',
+    actual, expected, difference: actual - expected,
+  }
+  return {opening, income, expenditure, closing, netOther, count}
+}

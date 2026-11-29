@@ -155,3 +155,33 @@ test('records itemized purchases and reviews the single linked cashbook expense'
   await expect(dialog).toContainText('Flour')
   await expect(dialog).toContainText('Packaging')
 })
+
+test('presents the monthly cashbook as a summary with income and expenditure tables', async ({page}, testInfo) => {
+  await open(page, '/transactions')
+  await expect(page.getByRole('heading', {name: /^Cashbook for /})).toBeVisible()
+  await expect(page.getByText('Example business', {exact:true})).toBeVisible()
+  const summary = page.getByRole('region', {name: 'Cashbook summary'})
+  await expect(summary.getByText('Balance as per cashbook')).toBeVisible()
+  await expect(summary.getByText('Actual cash in hand')).toBeVisible()
+  const income = page.getByRole('table', {name: 'Income entries'})
+  const expenditure = page.getByRole('table', {name: 'Expenditure entries'})
+  await expect(income.getByRole('rowheader', {name: 'Opening balance'})).toBeVisible()
+  await expect(expenditure.getByRole('columnheader', {name: 'Transaction details'})).toBeVisible()
+  const left = (await income.boundingBox())!
+  const right = (await expenditure.boundingBox())!
+  if (testInfo.project.name === 'mobile') {
+    expect(right.y).toBeGreaterThan(left.y)
+    for (const action of ['Supplier purchase','Record expense','Record income']) {
+      const bounds = (await page.getByRole('button',{name:action,exact:true}).boundingBox())!
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    }
+  } else { expect(right.y).toBe(left.y);expect(right.x).toBeGreaterThan(left.x) }
+  const data = await records(page)
+  await page.getByLabel('Cashbook account').selectOption(data.accounts.find(account => account.type === 'bank')!.id)
+  await expect(summary.getByText('No cash count for this selection')).toBeVisible()
+  await page.getByLabel('Month', {exact:true}).fill('2024-06')
+  await expect(page.getByRole('heading', {name: 'Cashbook for June 2024'})).toBeVisible()
+  await page.getByRole('button', {name:'Custom range'}).click()
+  await expect(page.getByLabel('From date')).toHaveValue('2024-06-01')
+  await expect(page.getByLabel('To date')).toHaveValue('2024-06-30')
+})
