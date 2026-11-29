@@ -26,7 +26,7 @@ export default function App(){
     return () => window.clearInterval(timer)
   }, [])
   const personalMode = location.pathname === '/personal'
-  const title=personalMode ? 'Personal cashbook' : navigation.find(n=>n.to===location.pathname)?.label??(location.pathname==='/entry'?'Data entry':location.pathname==='/team'?'Team & access':location.pathname==='/employees'?'Employees & salary':'Settings')
+  const title=personalMode ? 'Personal cashbook' : navigation.find(n=>n.to===location.pathname)?.label??(location.pathname==='/entry'?'Supplier purchases':location.pathname==='/team'?'Team & access':location.pathname==='/employees'?'Employees & salary':'Settings')
   useEffect(()=>{setMobile(false);window.scrollTo(0,0);document.title=`${title} · Cashflow`},[location.pathname,title])
   useEffect(()=>{setMobile(false);setForm(null);setCheque(null);setTransaction(null);setTransfer(null);setCashDay(null)},[user?.id,user?.role])
   if(loading)return <div className="loading-screen"><Brand/><RefreshCw size={22} className="spin"/><p>Opening your cashbook…</p></div>

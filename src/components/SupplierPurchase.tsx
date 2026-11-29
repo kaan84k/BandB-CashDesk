@@ -20,7 +20,7 @@ function previewTotal(draft: Draft) {
   }
 }
 
-export function SupplierPurchaseForm({accounts, onClose, onSaved}: {accounts: PaymentAccount[]; onClose: () => void; onSaved?: (notice: string) => void}) {
+export function SupplierPurchaseForm({accounts, onClose, onSaved}: {accounts: PaymentAccount[]; onClose?: () => void; onSaved?: (notice: string) => void}) {
   const {busy, execute, notify, online, syncError} = useStore()
   const [id] = useState(() => crypto.randomUUID())
   const [items, setItems] = useState<Draft[]>(() => [blankItem()])
@@ -44,13 +44,12 @@ export function SupplierPurchaseForm({accounts, onClose, onSaved}: {accounts: Pa
       const notice = synced ? (paid ? 'Purchase and linked expense saved.' : 'Unpaid purchase saved.') : 'Purchase saved. Refresh to see the updated records.'
       if (onSaved) onSaved(notice)
       else notify(notice)
-      onClose()
+      onClose?.()
     } catch (failure) {
       setError(errorMessage(failure))
     }
   }
-  return <Modal open title="Supplier purchase" description="Record a purchase with its item quantities and prices." onClose={() => {if (!busy) onClose()}}>
-    <form className="entry-form" onSubmit={submit}>
+  const form = <form className={onClose ? 'entry-form' : 'entry-form staff-form'} onSubmit={submit}>
       {error && <div className="form-error" role="alert">{error}</div>}
       <label>Supplier<input name="supplier" maxLength={160} required/></label>
       <div className="form-grid"><label>Purchase date<input name="date" type="date" defaultValue={today()} max={today()} required/></label>
@@ -68,9 +67,14 @@ export function SupplierPurchaseForm({accounts, onClose, onSaved}: {accounts: Pa
         <button type="button" className="button secondary small" disabled={items.length >= 50} onClick={() => setItems(previous => [...previous, blankItem()])}><Plus size={16}/>Add item</button>
       </div>
       <div className="purchase-total"><strong>Purchase total</strong><strong><Money value={total}/></strong></div>
-      <div className="form-footer"><button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !online || Boolean(syncError)}>{busy ? 'Saving…' : 'Save purchase'}</button></div>
+      <div className="form-footer">
+        {onClose && <button type="button" className="button secondary" disabled={busy} onClick={onClose}>Cancel</button>}
+        <button className="button primary" disabled={busy || !online || Boolean(syncError)}>{busy ? 'Saving…' : 'Save purchase'}</button>
+      </div>
     </form>
-  </Modal>
+  return onClose
+    ? <Modal open title="Supplier purchase" description="Record a purchase with its item quantities and prices." onClose={() => {if (!busy) onClose()}}>{form}</Modal>
+    : form
 }
 
 export function PurchaseItems({purchase}: {purchase: Purchase}) {

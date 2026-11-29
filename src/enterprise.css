@@ -209,3 +209,6 @@ th{background:#f4f7fb;color:#74839b;border-color:#e3e9f3;font-size:12px;letter-s
   .business-summary.summary-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .business-summary > div:nth-child(4) { grid-column: auto; border-top: 0; padding-top: 0; }
 }
+
+.staff-main.staff-purchase-main { max-width: 880px; }
+.staff-purchase-main .staff-form-panel > .entry-confirmation { margin-top: 18px; }

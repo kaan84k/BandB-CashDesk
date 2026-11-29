@@ -18,10 +18,10 @@ async function backend(page: Page, options: { setup?: boolean; missingSchema?: b
     if (url.pathname.endsWith('/recover')) { recoveries.push(body.email); await reply({}); return }
     if (url.pathname.endsWith('/user')) { if (request.method() === 'PUT') passwords.push(body.password); await reply(user); return }
     if (url.pathname.endsWith('/signup')) { await reply({ ...user, email_confirmed_at: null }); return }
-    if (url.pathname.endsWith('/cashdesk_health')) { await reply(options.missingSchema ? {code:'PGRST202',message:'Could not find function public.cashdesk_health'} : {app:'bb-cashdesk',schemaVersion:8}, options.missingSchema ? 404 : 200); return }
+    if (url.pathname.endsWith('/cashdesk_health')) { await reply(options.missingSchema ? {code:'PGRST202',message:'Could not find function public.cashdesk_health'} : {app:'bb-cashdesk',schemaVersion:9}, options.missingSchema ? 404 : 200); return }
     if (url.pathname.endsWith('/cashdesk_workspace_state')) { await reply(removed?{status:'access_removed'}:!joined?{status:'invitation_pending',invitations:[{id:'test-invitation',companyName:'Neighbourhood Store',invitedBy:'Business owner'}]}:{ status: setup ? 'setup_required' : 'ready',role:options.staff?'staff':'owner' }); return }
     if(url.pathname.endsWith('/cashdesk_accept_invitation')){joined=true;await reply(null);return}
-    if(url.pathname.endsWith('/cashdesk_entry_context')){await reply({role:'staff',user:{...DEMO_USER,role:'staff'},cafe:{id:data.branches[0].id,name:'Neighbourhood Store'},branches:data.branches.map(({id,name})=>({id,name})),accounts:data.accounts.map(({id,branchId,name,type,bank})=>({id,branchId,name,type,bank})),days:data.cashDays.map(d=>({id:d.id,accountId:d.accountId,date:d.date,status:d.closing===null?'open':'closed'}))});return}
+    if(url.pathname.endsWith('/cashdesk_entry_context')){await reply({role:'staff',user:{...DEMO_USER,role:'staff'},cafe:{id:data.branches[0].id,name:'Neighbourhood Store'},branches:data.branches.map(({id,name})=>({id,name})),accounts:data.accounts.map(({id,branchId,name,type})=>({id,branchId,name,type,bank:''})),days:[]});return}
     if(url.pathname.endsWith('/cashdesk_people')){await reply({members:data.members,invitations:[]});return}
     if(url.pathname.endsWith('/invite-staff')){await reply({message:'Invitation email sent. Staff will join this business after verifying their email.'});return}
     if (url.pathname.endsWith('/cashdesk_create_workspace')) {
@@ -38,7 +38,7 @@ async function backend(page: Page, options: { setup?: boolean; missingSchema?: b
       mutationCalls++
       const command = body.command as Command
       const existing = receipts.get(command.requestId!)
-      if (!existing) { data = applyCommand(data, command, DEMO_USER); receipts.set(command.requestId!, JSON.stringify(command)) }
+      if (!existing) { data = applyCommand(data, command, options.staff ? {...DEMO_USER,role:'staff'} : DEMO_USER); receipts.set(command.requestId!, JSON.stringify(command)) }
       else expect(existing).toBe(JSON.stringify(command))
       if (loseSaveResponse) { loseSaveResponse = false; await route.abort('failed'); return }
       if (loseRefresh) { loseRefresh = false; failNextSnapshot = true }
@@ -139,41 +139,34 @@ test('completes the password recovery callback before opening financial records'
   expect(state.passwords).toEqual(['replacement-test-password'])
 })
 
-test('staff land in a focused workspace without loading any financial snapshot',async({page})=>{
+test('staff can open only the supplier entry form and load no financial snapshot',async({page})=>{
   const state=await backend(page,{staff:true});await login(page)
-  await expect(page.getByRole('heading',{name:'Let’s record your next entry.'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Supplier purchases',exact:true})).toBeVisible()
   await expect(page).toHaveURL(/\/entry$/)
-  for(const path of ['/reports','/','/settings','/team','/cheques']){
-    await page.goto(path);await expect(page).toHaveURL(/\/entry$/);await expect(page.getByRole('button',{name:'Save entry',exact:true})).toBeVisible()
+  for(const path of ['/reports','/transactions','/purchases','/personal','/team','/cheques']){
+    await page.goto(path)
+    await expect(page).toHaveURL(/\/entry$/)
+    await expect(page.getByRole('button',{name:'Save purchase',exact:true})).toBeVisible()
   }
   expect(state.financeReads).toBe(0)
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await expect(page.getByRole('link',{name:/Reports|Cashbook|Team/})).toHaveCount(0)
-  await expect(page.locator('.money,.drawer-balance,.today-totals')).toHaveCount(0)
-  await page.getByRole('button',{name:/Daily cash Opening/}).click()
-  await expect(page.getByLabel('Closing cash (LKR)')).toHaveValue('')
-  await expect(page.locator('.cash-count-expected')).toHaveCount(0)
-  await page.getByRole('button',{name:/Income Sales/}).click()
-  await page.getByLabel('Amount (LKR)',{exact:true}).fill('123.45')
-  await page.getByLabel('Description',{exact:true}).fill('Staff sale')
-  await page.getByRole('button',{name:'Save entry',exact:true}).click()
-  await expect(page.getByRole('status')).toContainText('Entry saved')
-  expect(state.mutationCalls).toBe(1);expect(state.financeReads).toBe(0)
-  expect(state.data.transactions.find(t=>t.description==='Staff sale')?.amount).toBe(12345)
+  await expect(page.getByRole('button',{name:/Record income|Record expense|Move money|Cheque|Daily cash|Mark paid/})).toHaveCount(0)
+  await expect(page.locator('.drawer-balance,.today-totals')).toHaveCount(0)
   expect(await page.evaluate(()=>localStorage.getItem('bb-cashdesk-demo-v1'))).toBeNull()
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true)
-  await page.screenshot({path:`/tmp/cashdesk-staff-${test.info().project.name}.png`,fullPage:true})
 })
-test('an invited teammate joins the existing business with data-entry access',async({page})=>{
+test('an invited teammate joins the existing business with supplier entry access',async({page})=>{
   const state=await backend(page,{staff:true,invitation:true});await login(page)
   await expect(page.getByRole('heading',{name:'Join your team.'})).toBeVisible()
   await expect(page.getByRole('heading',{name:'Set up your business.'})).toHaveCount(0)
   await page.getByRole('button',{name:'Join business',exact:true}).click()
   await expect(page).toHaveURL(/\/entry$/);expect(state.financeReads).toBe(0)
 })
-test('the owner can invite data-entry staff from team administration',async({page})=>{
+test('the owner can invite supplier entry staff from team administration',async({page})=>{
   await backend(page);await login(page);await page.goto('/team')
   await expect(page.getByRole('heading',{name:'Team & access.'})).toBeVisible()
+  await expect(page.getByText('Purchases only',{exact:true})).toBeVisible()
   await page.getByLabel('Full name',{exact:true}).fill('New teammate')
   await page.getByLabel('Email address',{exact:true}).fill('teammate@example.com')
   await page.getByRole('button',{name:'Send invitation',exact:true}).click()
@@ -181,28 +174,36 @@ test('the owner can invite data-entry staff from team administration',async({pag
   await page.screenshot({path:`/tmp/cashdesk-team-${test.info().project.name}.png`,fullPage:true})
 })
 
-test('staff can record expenses, deposits, cheques and a blind closing count',async({page})=>{
+test('staff can enter paid and unpaid purchases and retry a lost response',async({page})=>{
   const state=await backend(page,{staff:true});await login(page)
-  await page.getByRole('button',{name:/Expense Purchases/}).click()
-  await page.getByLabel('Amount (LKR)',{exact:true}).fill('10')
-  await page.getByLabel('Description',{exact:true}).fill('Staff supplier purchase')
-  await page.getByRole('button',{name:'Save entry',exact:true}).click();await expect(page.getByRole('status')).toContainText('Entry saved')
-  await page.getByRole('button',{name:/Move money Cash/}).click()
-  await page.getByLabel('Amount (LKR)',{exact:true}).fill('20')
-  await page.getByRole('button',{name:'Save entry',exact:true}).click();await expect(page.getByRole('status')).toContainText('Entry saved')
-  await page.getByRole('button',{name:/Cheque Register/}).click()
-  await page.getByLabel('Amount (LKR)',{exact:true}).fill('30')
-  await page.getByLabel('Cheque number',{exact:true}).fill('STAFF-123')
-  await page.getByLabel('Payee',{exact:true}).fill('Business supplier')
-  await page.getByLabel('Bank on cheque',{exact:true}).fill('Test bank')
-  await page.getByRole('button',{name:'Save entry',exact:true}).click();await expect(page.getByRole('status')).toContainText('Entry saved')
-  await page.getByRole('button',{name:/Daily cash Opening/}).click()
-  await expect(page.getByLabel('Closing cash (LKR)')).toHaveValue('')
-  await page.getByLabel('Closing cash (LKR)').fill('1000')
-  await page.getByLabel('Count note',{exact:true}).fill('Physical count at end of shift')
-  await page.getByRole('button',{name:'Save entry',exact:true}).click();await expect(page.getByRole('heading',{name:'Today’s cash day is closed.'})).toBeVisible()
-  expect(state.mutationCalls).toBe(4);expect(state.financeReads).toBe(0)
-  expect(state.data.cheques.find(c=>c.number==='STAFF-123')?.status).toBe('issued')
+  const before=state.data.transactions.length
+  const bank=state.data.accounts.find(a=>a.type==='bank')!
+  const save=page.getByRole('button',{name:'Save purchase',exact:true})
+  const supplier=page.getByLabel('Supplier',{exact:true})
+  async function fillPurchase(name:string,status:'paid'|'unpaid'){
+    await supplier.fill(name)
+    await page.getByLabel('Payment account').selectOption(bank.id)
+    await page.getByLabel('Payment status').selectOption(status)
+    await page.getByLabel('Item name').fill('Flour')
+    await page.getByLabel('Quantity').fill('2.5')
+    await page.getByLabel('Unit price (LKR)').fill('10.01')
+  }
+  await fillPurchase('First mill','paid')
+  state.loseNextSaveResponse()
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('could not be confirmed')
+  await expect(supplier).toHaveValue('First mill')
+  await save.click()
+  await expect(page.getByRole('status')).toContainText('Purchase and linked expense saved')
+  await expect(supplier).toHaveValue('')
+  await fillPurchase('Second mill','unpaid')
+  await save.click()
+  await expect(page.getByRole('status')).toContainText('Unpaid purchase saved')
+  expect(state.data.purchases).toHaveLength(2)
+  expect(state.data.purchases.find(p=>p.supplier==='Second mill')?.transactionId).toBeNull()
+  expect(state.data.transactions).toHaveLength(before+1)
+  expect(state.data.transactions.find(t=>t.description==='First mill')?.amount).toBe(2503)
+  expect(state.mutationCalls).toBe(3);expect(state.financeReads).toBe(0)
 })
 
 test('owners confirm user removal, retain their own access and can safely retry a lost response',async({page})=>{
@@ -231,14 +232,14 @@ test('a removed session loses its financial screen on the next access refresh',a
   state.restoreCurrentAccess();await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect(page.locator('.drawer-balance')).toBeVisible();await expect(page.getByRole('dialog')).toHaveCount(0)
   state.revokeCurrentAccess();await page.goto('/reports');await expect(page.getByRole('heading',{name:'Your access has been removed.'})).toBeVisible()
 })
-test('Cashflow branding is shared by business owners and data-entry staff',async({page})=>{
+test('Cashflow branding is shared by business owners and supplier entry staff',async({page})=>{
   await backend(page,{staff:true});await page.goto('/')
   await expect(page.locator('.brand strong').first()).toHaveText('Cashflow')
   await expect(page.locator('body')).not.toContainText('Books & Buns')
   await page.getByLabel('Email address').fill(DEMO_USER.email);await page.getByLabel('Password',{exact:true}).fill('test-owner-password')
   await page.getByRole('button',{name:'Sign in',exact:true}).click()
   await expect(page.locator('.staff-header .brand strong')).toHaveText('Cashflow')
-  await expect(page).toHaveTitle('Data entry · Cashflow')
+  await expect(page).toHaveTitle('Supplier purchases · Cashflow')
 })
 
 test('saves owner employee records and retries an uncertain advance without duplicate cash expense',async({page})=>{

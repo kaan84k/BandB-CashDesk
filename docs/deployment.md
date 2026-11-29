@@ -17,7 +17,7 @@ Redeploy after changing environment variables: they are compiled into the build.
 
 ## 2. Apply database migrations
 
-Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all eight, through `20261129033427_cashbook_extensions.sql`. Migration 8 adds tables for login-private cashbooks and itemized supplier purchases. It adds no financial movements. Apply it before deploying the frontend that requires schema version 8.
+Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all nine migrations, through `supplier_purchase_staff_access`. Migration 9 limits the staff role to creating supplier purchases. Apply it before deploying the frontend that requires schema version 9.
 
 If the original two migrations are already applied, apply only the pending migrations. If they were run manually, verify and repair their migration-history entries before using CLI automation. Do not rerun existing setup scripts or mark an unapplied migration as applied.
 
@@ -37,7 +37,7 @@ supabase db push --remote --yes
 supabase functions deploy cheque-reminders invite-staff --remote="$SUPABASE_PROJECT_REF" --use-api --yes
 ```
 
-The app's anonymous `cashdesk_health` probe discloses only `app` and `schemaVersion`. Version 8 is required. A missing/stale schema produces a setup message before login, rather than creating a local demo.
+The app's anonymous `cashdesk_health` probe discloses only `app` and `schemaVersion`. Version 9 is required. A missing/stale schema produces a setup message before login, rather than creating a local demo.
 
 ## 3. Set up the business owner
 
@@ -61,7 +61,7 @@ The function defaults to `https://band-b-cash-desk.vercel.app` for redirects and
 
 New users open the Auth invite email, choose a password, then explicitly join the business. Existing accounts sign in with the invited, verified email and accept the invitation. The database assigns `staff`; neither the invitation recipient nor the client can choose an owner role or another company. An account already belonging to a cafe cannot be reassigned by an invitation. Pending invitations block accidental new-cafe setup until accepted or declined.
 
-If email delivery fails, the invitation remains saved and the owner sees the failure. Correct Auth email delivery and submit the same address to retry; a sent invitation is reused. An existing login can accept by signing in even without a new invite email. Expired invitations can be replaced after seven days; revoke pending invitations from the team page. Changing a member to Data entry removes financial access at the database immediately, and the app refreshes roles on focus and every 30 seconds. The owner cannot demote the final owner; the UI keeps self-role changes disabled to avoid accidental lockout. Existing manager accounts retain their earlier access.
+If email delivery fails, the invitation remains saved and the owner sees the failure. Correct Auth email delivery and submit the same address to retry; a sent invitation is reused. An existing login can accept by signing in even without a new invite email. Expired invitations can be replaced after seven days; revoke pending invitations from the team page. Changing a member to Supplier entry limits the account to submitting supplier purchases immediately, and the app refreshes roles on focus and every 30 seconds. The owner cannot demote the final owner; the UI keeps self-role changes disabled to avoid accidental lockout. Existing manager accounts retain their earlier access.
 
 ## 4. Optional email reminders
 
@@ -113,7 +113,7 @@ Closed cash days are protected. Transfers have two matching movements in one dat
 
 Export backups from Settings, keep them securely, and test restoration. The JSON export covers records visible to your account. Full PostgreSQL/Auth/grant/delivery backups and production restores remain administrator operations; browser restore is deliberately demo-only.
 
-Owner exports include sensitive employee, attendance, salary and contribution records. Managers and data-entry users cannot read these records. Employees are separate from Auth accounts and business memberships; archiving an employee does not change website access. Employee payments use the existing cashbook validation and request receipts, and each HR payment links to its single expense transaction. The server independently calculates payroll and rejects stale approval totals.
+Owner exports include sensitive employee, attendance, salary and contribution records. Managers and supplier entry users cannot read these records. Employees are separate from Auth accounts and business memberships; archiving an employee does not change website access. Employee payments use the existing cashbook validation and request receipts, and each HR payment links to its single expense transaction. The server independently calculates payroll and rejects stale approval totals.
 
 See [Employees, attendance and salary](../README.md#employees-attendance-and-salary) for the owner workflow, attendance rules, configurable EPF/ETF basis and approval/payment distinction. Test this flow in a designated test business before entering live salaries; do not add sample payroll payments to real books.
 

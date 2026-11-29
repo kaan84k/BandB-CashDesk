@@ -10,6 +10,7 @@ async function login(user=OWNER){await db.exec('reset role');await db.query("sel
 async function mutate(type:string,payload:Record<string,unknown>,requestId?:string){return db.query('select public.cashdesk_mutate($1::jsonb)',[JSON.stringify({type,payload,requestId})])}
 async function snapshot(){const r=await db.query<{data:unknown}>('select public.cashdesk_snapshot() as data');return validateSnapshot(r.rows[0].data)}
 const cheque=(overrides:Record<string,unknown>={})=>({id:crypto.randomUUID(),branchId:BR,accountId:BANK,number:'001100',type:'issued',payee:'Test supplier',supplierId:null,bank:'Test Bank',amount:125050,issueDate:today(),dueDate:addDays(today(),3),status:'issued',notes:'',...overrides})
+const supplierPurchase=(overrides:Record<string,unknown>={})=>({id:crypto.randomUUID(),branchId:BR,accountId:BANK,supplier:'Mill',date:today(),paid:true,items:[{name:'Flour',quantity:1,unitPrice:10001}],...overrides})
 const transaction=(overrides:Record<string,unknown>={})=>({id:crypto.randomUUID(),branchId:BR,accountId:BANK,type:'income',amount:10001,category:'Business sales',description:'Test sale',date:today(),method:'cash',supplierId:null,chequeId:null,...overrides})
 beforeAll(async()=>{
   db=new PGlite()
@@ -24,21 +25,21 @@ beforeEach(async()=>{
 afterAll(async()=>{await db?.close()})
 describe('PostgreSQL migrations, RLS, and audited RPCs',()=>{
   it('returns a schema-compatible owner snapshot',async()=>{const s=await snapshot();expect(s.branches).toHaveLength(2);expect(s.accounts).toHaveLength(3);expect(s.members).toHaveLength(3)})
-  it('limits staff and managers to authorised branches',async()=>{await login(STAFF);const s=(await db.query<{data:{branches:{id:string}[];accounts:unknown[]}}>('select public.cashdesk_entry_context() as data')).rows[0].data;expect(s.branches.map(b=>b.id)).toEqual([BR]);expect(s.accounts).toHaveLength(2);await expect(mutate('addTransaction',transaction({branchId:BR2,accountId:BANK2}))).rejects.toThrow('No access');await login(MANAGER);expect((await snapshot()).branches).toHaveLength(1)})
+  it('limits staff and managers to authorised branches',async()=>{await login(STAFF);const s=(await db.query<{data:{branches:{id:string}[];accounts:unknown[]}}>('select public.cashdesk_entry_context() as data')).rows[0].data;expect(s.branches.map(b=>b.id)).toEqual([BR]);expect(s.accounts).toHaveLength(2);await expect(mutate('addSupplierPurchase',supplierPurchase({branchId:BR2,accountId:BANK2}))).rejects.toThrow('No access');await login(MANAGER);expect((await snapshot()).branches).toHaveLength(1)})
   it('isolates companies, even when a record ID is known',async()=>{await login(OUTSIDER);expect((await snapshot()).accounts.map(a=>a.id)).toEqual([FOREIGN_BANK]);await expect(mutate('addTransaction',transaction())).rejects.toThrow('No access')})
   it('denies unauthenticated reads and RPC execution',async()=>{await db.exec('reset role;set role anon');await expect(db.query('select * from public.accounts')).rejects.toThrow('permission denied');await expect(db.query('select public.cashdesk_snapshot()')).rejects.toThrow('permission denied')})
   it('rejects direct writes even for workspace owners',async()=>{await expect(db.exec(`update public.accounts set opening_balance=999 where id='${BANK}'`)).rejects.toThrow('permission denied')})
-  it('permits staff data entry with exact decimal storage',async()=>{await login(STAFF);await mutate('addTransaction',transaction());await login();const s=await snapshot();expect(s.transactions[0].amount).toBe(10001);expect(s.audit[0].actor).toBe('Staff')})
+  it('permits staff supplier purchases with exact decimal storage',async()=>{await login(STAFF);await mutate('addSupplierPurchase',supplierPurchase());await login();const s=await snapshot();expect(s.transactions[0].amount).toBe(10001);expect(s.audit[0].actor).toBe('Staff')})
   it('rejects fractional minor units and future actual transactions',async()=>{await expect(mutate('addTransaction',transaction({amount:100.25}))).rejects.toThrow('Invalid monetary');await expect(mutate('addTransaction',transaction({date:addDays(today(),1)}))).rejects.toThrow('future')})
   it('rejects cross-branch account substitution',async()=>{await expect(mutate('addTransaction',transaction({accountId:BANK2}))).rejects.toThrow('foreign key')})
-  it('permits manager accounts but prevents staff account creation',async()=>{const a={id:crypto.randomUUID(),branchId:BR,name:'Savings',type:'bank',bank:'Test Bank',openingBalance:150000};await login(STAFF);await expect(mutate('addAccount',a)).rejects.toThrow('Data-entry');await login(MANAGER);await mutate('addAccount',a);expect((await snapshot()).accounts.find(x=>x.id===a.id)?.openingBalance).toBe(150000)})
+  it('permits manager accounts but prevents staff account creation',async()=>{const a={id:crypto.randomUUID(),branchId:BR,name:'Savings',type:'bank',bank:'Test Bank',openingBalance:150000};await login(STAFF);await expect(mutate('addAccount',a)).rejects.toThrow('only enter supplier purchases');await login(MANAGER);await mutate('addAccount',a);expect((await snapshot()).accounts.find(x=>x.id===a.id)?.openingBalance).toBe(150000)})
   it('creates no movement on issue and exactly one on clearance',async()=>{const c=cheque();await mutate('addCheque',c);expect((await snapshot()).transactions).toHaveLength(0);await mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()});let s=await snapshot();expect(s.transactions).toHaveLength(1);expect(s.transactions[0]).toMatchObject({amount:125050,type:'expense',chequeId:c.id});await expect(mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()})).rejects.toThrow('transition');s=await snapshot();expect(s.transactions).toHaveLength(1);expect(s.audit).toHaveLength(2)})
   it('records received cheques as income',async()=>{const c=cheque({type:'received',status:'received'});await mutate('addCheque',c);await mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()});expect((await snapshot()).transactions[0].type).toBe('income')})
   it('rolls back a clearance and its audit when the date is invalid',async()=>{const c=cheque();await mutate('addCheque',c);await expect(mutate('setChequeStatus',{id:c.id,status:'cleared',date:addDays(today(),1)})).rejects.toThrow('Clearance date');const s=await snapshot();expect(s.cheques[0].status).toBe('issued');expect(s.transactions).toHaveLength(0);expect(s.audit).toHaveLength(1)})
   it('requires a bank account and prevents duplicate cheque numbers',async()=>{await expect(mutate('addCheque',cheque({accountId:CASH}))).rejects.toThrow('bank account');await mutate('addCheque',cheque({number:'AbC'}));await expect(mutate('addCheque',cheque({number:'abc'}))).rejects.toThrow('duplicate key')})
   it('blocks forged cheque transactions',async()=>{await expect(mutate('addTransaction',transaction({method:'cheque'}))).rejects.toThrow('clearance')})
   it('requires re-presentation of returned cheques before clearing',async()=>{const c=cheque();await mutate('addCheque',c);await mutate('setChequeStatus',{id:c.id,status:'returned'});await expect(mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()})).rejects.toThrow('transition');await mutate('setChequeStatus',{id:c.id,status:'presented'});await mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()});expect((await snapshot()).transactions).toHaveLength(1)})
-  it('enforces staff clearance limits on the server',async()=>{const c=cheque();await mutate('addCheque',c);await login(STAFF);await expect(mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()})).rejects.toThrow('Data-entry')})
+  it('enforces staff clearance limits on the server',async()=>{const c=cheque();await mutate('addCheque',c);await login(STAFF);await expect(mutate('setChequeStatus',{id:c.id,status:'cleared',date:today()})).rejects.toThrow('only enter supplier purchases')})
   it('preserves a last owner and restricts role management',async()=>{await expect(mutate('setMemberRole',{id:OWNER,role:'staff'})).rejects.toThrow('at least one owner');await login(MANAGER);await expect(mutate('setMemberRole',{id:STAFF,role:'owner'})).rejects.toThrow('Only the owner');await login();await mutate('setMemberRole',{id:MANAGER,role:'owner'});await mutate('setMemberRole',{id:OWNER,role:'manager'});expect((await snapshot()).members.find(m=>m.id===OWNER)?.role).toBe('manager')})
   it('keeps supplier purchase and payment history relational',async()=>{const supplier=crypto.randomUUID();await mutate('addSupplier',{id:supplier,branchId:BR,name:'Flour',contact:'Nimal',phone:'',email:'',terms:30});const invoice={id:crypto.randomUUID(),branchId:BR,supplierId:supplier,reference:'INV-1',amount:500000,date:today(),dueDate:addDays(today(),30)};await mutate('addInvoice',invoice);await expect(mutate('addInvoice',{...invoice,id:crypto.randomUUID()})).rejects.toThrow('duplicate key');await mutate('addTransaction',transaction({type:'expense',supplierId:supplier}));const s=await snapshot();expect(s.invoices).toHaveLength(1);expect(s.transactions[0].supplierId).toBe(supplier)})
 })
@@ -57,7 +58,7 @@ describe('connected startup and safe financial retries',()=>{
   it('exposes only the schema version to anonymous health checks',async()=>{
     await db.exec('reset role;set role anon')
     const result=await db.query<{health:unknown}>('select public.cashdesk_health() as health')
-    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:8})
+    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:9})
     await expect(db.query('select public.cashdesk_workspace_state()')).rejects.toThrow('permission denied')
   })
   it('reports missing branch access separately from first-run setup',async()=>{
@@ -150,33 +151,42 @@ describe('staff privacy and invitations',()=>{
   const prepare=()=>rpc('cashdesk_prepare_invitation',['  NEW@Example.com ','New teammate',BR])
   async function newUser(verified=true){await db.exec('reset role');await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,$3)',[NEW,'new@example.com',verified?new Date().toISOString():null]);await login(NEW)}
   it('denies snapshots, raw financial reads and privileged helpers to staff',async()=>{
-    await mutate('addTransaction',transaction());await login(STAFF)
-    for(const name of ['cashdesk_snapshot','cashdesk_snapshot_base','cashdesk_people'])await expect(rpc(name)).rejects.toThrow()
-    for(const table of ['accounts','transactions','cheques','suppliers','supplier_invoices','cash_days','bank_transfers','cheque_events','audit_logs'])expect((await db.query(`select * from public.${table}`)).rows).toHaveLength(0)
+    await mutate('addTransaction',transaction())
+    await mutate('openDay',{id:crypto.randomUUID(),branchId:BR,accountId:CASH,date:today(),opening:500000,notes:''})
+    await login(STAFF)
+    for(const name of ['cashdesk_snapshot','cashdesk_snapshot_base','cashdesk_people','cashdesk_hr_snapshot'])await expect(rpc(name)).rejects.toThrow()
+    for(const table of ['accounts','transactions','cheques','suppliers','supplier_invoices','cash_days','bank_transfers','cheque_events','audit_logs','supplier_purchases','personal_entries','employees'])expect((await db.query(`select * from public.${table}`)).rows).toHaveLength(0)
     expect((await db.query('select id from public.members')).rows).toEqual([{id:STAFF}])
     await expect(rpc('cashdesk_balance_at',[CASH,today()])).rejects.toThrow('permission denied')
+    for(const helper of ['cashdesk_apply_command','cashdesk_apply_cafe_command','cashdesk_apply_legacy_command']){
+      await expect(rpc(helper,[{type:'addTransaction',payload:transaction()}])).rejects.toThrow('permission denied')
+    }
     await expect(db.query('select * from public.staff_invitations')).rejects.toThrow('permission denied')
     const ctx=await rpc('cashdesk_entry_context');expect(ctx.user.id).toBe(STAFF);expect(ctx.accounts).toHaveLength(2)
     expect(JSON.stringify(ctx)).not.toMatch(/openingBalance|opening_count|closing_count|expected|amount|transactions|audit|invoices|cheques|members/)
     expect(ctx.accounts.map((a:{id:string})=>a.id).sort()).toEqual([BANK,CASH].sort())
+    expect(ctx.days).toEqual([]);expect(ctx.accounts.every((a:{bank:string})=>a.bank==='')).toBe(true)
   })
-  it('allows all entry operations, counts without revealing expectations, and idempotent retries',async()=>{
+  it('allows paid and unpaid purchase entry and retries once, with branch and account checks',async()=>{
+    const paid=supplierPurchase(),unpaid=supplierPurchase({paid:false})
     await login(STAFF)
-    const open={id:crypto.randomUUID(),branchId:BR,accountId:CASH,date:today(),opening:100000,notes:'Physical opening count'}
-    await expect(mutate('openDay',{...open,notes:''})).rejects.toThrow('note')
-    await mutate('openDay',open)
-    const command={type:'addTransaction',requestId:crypto.randomUUID(),payload:transaction({accountId:CASH,amount:5000})}
-    await rpc('cashdesk_mutate',[command]);await rpc('cashdesk_mutate',[command])
-    await mutate('addTransaction',transaction({accountId:CASH,type:'expense',amount:2000}))
-    await mutate('transfer',{id:crypto.randomUUID(),branchId:BR,fromAccountId:CASH,toAccountId:BANK,amount:1000,date:today(),description:'Bank deposit'})
-    await mutate('addCheque',cheque())
-    await mutate('closeDay',{id:open.id,closing:102000,notes:'Physical closing count'})
-    const ctx=await rpc('cashdesk_entry_context');expect(ctx.days[0].status).toBe('closed');expect(ctx.days[0]).not.toHaveProperty('closing')
-    await login();const s=await snapshot();expect(s.cashDays).toHaveLength(1);expect(s.transfers).toHaveLength(1);expect(s.cheques).toHaveLength(1);expect(s.transactions.filter(t=>t.description==='Test sale')).toHaveLength(2);expect(s.audit.every(a=>a.actor==='Staff')).toBe(true)
+    await mutate('addSupplierPurchase',paid);await mutate('addSupplierPurchase',paid)
+    await mutate('addSupplierPurchase',unpaid)
+    await expect(mutate('addSupplierPurchase',supplierPurchase({accountId:FOREIGN_BANK}))).rejects.toThrow('foreign key')
+    await expect(mutate('paySupplierPurchase',{id:unpaid.id,accountId:BANK,date:today()})).rejects.toThrow('only enter supplier purchases')
+    expect((await db.query('select * from public.supplier_purchases')).rows).toHaveLength(0)
+    await login()
+    const s=await snapshot()
+    expect(s.purchases).toHaveLength(2)
+    expect(s.purchases.find(p=>p.id===unpaid.id)?.transactionId).toBeNull()
+    expect(s.transactions).toEqual([expect.objectContaining({id:paid.id,amount:10001,type:'expense',category:'Supplier purchase'})])
+    expect(s.audit.every(a=>a.actor==='Staff')).toBe(true)
   })
-  it('denies every administrative command and owner endpoints to staff',async()=>{
+  it('denies other entry actions, administrative commands, and owner endpoints to staff',async()=>{
     await login(STAFF)
-    for(const type of ['setMemberRole','addAccount','addSupplier','addInvoice','setChequeStatus'])await expect(mutate(type,{})).rejects.toThrow('Data-entry')
+    for(const type of ['addTransaction','addCheque','transfer','openDay','closeDay','paySupplierPurchase',
+      'addPersonalAccount','addPersonalExpense','addOwnerWithdrawal','saveEmployee','setAttendance','approvePayroll',
+      'voidPayroll','payPayroll','addAdvance','removeMember','setMemberRole','addAccount','addSupplier','addInvoice','setChequeStatus'])await expect(mutate(type,{})).rejects.toThrow('only enter supplier purchases')
     await expect(prepare()).rejects.toThrow('owner');await expect(rpc('cashdesk_revoke_invitation',[NEW])).rejects.toThrow('Owner')
     await expect(rpc('cashdesk_create_workspace',['Staff','Other business','Business'])).rejects.toThrow('already belong')
     await login(MANAGER);await expect(prepare()).rejects.toThrow('owner')
@@ -211,13 +221,18 @@ describe('staff privacy and invitations',()=>{
 describe('owner removal of business access',()=>{
   async function state(){return (await db.query<{data:any}>('select public.cashdesk_workspace_state() as data')).rows[0].data}
   it('removes a member once while keeping their entries, cheque events and audit history',async()=>{
-    await login(STAFF);await mutate('addTransaction',transaction());await mutate('addCheque',cheque());await login()
+    const legacyCheque=cheque()
+    await mutate('addCheque',legacyCheque)
+    await db.exec('reset role')
+    await db.query('update public.cheque_events set actor_id=$1 where cheque_id=$2',[STAFF,legacyCheque.id])
+    await login(STAFF);await mutate('addSupplierPurchase',supplierPurchase());await login()
     const before=await snapshot(),command={type:'removeMember',requestId:crypto.randomUUID(),payload:{id:STAFF}}
     await db.query('select public.cashdesk_mutate($1::jsonb)',[JSON.stringify(command)])
     await db.query('select public.cashdesk_mutate($1::jsonb)',[JSON.stringify(command)])
     const after=await snapshot()
     expect(after.members.map(m=>m.id)).not.toContain(STAFF)
     expect(after.transactions).toEqual(before.transactions);expect(after.cheques).toEqual(before.cheques)
+    expect(after.purchases).toEqual(before.purchases)
     expect(after.audit.filter(a=>a.action==='removeMember')).toHaveLength(1)
     expect(after.audit.some(a=>a.actor==='Staff')).toBe(true)
     await db.exec('reset role')
@@ -226,7 +241,7 @@ describe('owner removal of business access',()=>{
     expect((await db.query('select * from public.user_branch_access where user_id=$1',[STAFF])).rows).toHaveLength(0)
   })
   it('allows only the same-business owner to remove users and forbids direct writes',async()=>{
-    await login(STAFF);await expect(mutate('removeMember',{id:MANAGER})).rejects.toThrow('Data-entry')
+    await login(STAFF);await expect(mutate('removeMember',{id:MANAGER})).rejects.toThrow('only enter supplier purchases')
     await login(MANAGER);await expect(mutate('removeMember',{id:STAFF})).rejects.toThrow('owner')
     await login(OUTSIDER);await expect(mutate('removeMember',{id:STAFF})).rejects.toThrow('not found')
     await login();await expect(db.query('select public.cashdesk_remove_member($1)',[STAFF])).rejects.toThrow('permission denied')

@@ -149,8 +149,8 @@ export function validateSnapshot(input: unknown): Snapshot {
   return s
 }
 export function applyCommand(data: Snapshot, command: Command, actor: {id:string; role:Role; name:string}): Snapshot {
+  if (actor.role === 'staff' && command.type !== 'addSupplierPurchase') throw new Error('Staff can only enter supplier purchases')
   if (['setMemberRole','removeMember'].includes(command.type) && actor.role !== 'owner') throw new Error('Only the owner can manage team roles')
-  if (['setChequeStatus','addAccount'].includes(command.type) && actor.role === 'staff') throw new Error('A manager or owner must approve this change')
   if(hrTypes.includes(command.type)&&actor.role!=='owner')throw new Error('Only the owner can manage employees and salaries')
   const next = structuredClone(data)
   const p = command.payload
@@ -161,11 +161,9 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
     if (t.ownerWithdrawal) throw new Error('Use the owner withdrawal form')
     recordTransaction(next, t)
   } else if (command.type === 'addPersonalAccount') {
-    if (actor.role === 'staff') throw new Error('Personal cashbook access required')
     next.personal.accounts.push(personalAccountSchema.parse(command.payload))
     return validateSnapshot(next)
   } else if (command.type === 'addPersonalExpense') {
-    if (actor.role === 'staff') throw new Error('Personal cashbook access required')
     next.personal.entries.unshift({...personalExpenseSchema.parse(command.payload), kind: 'expense', businessTransactionId: null})
     return validateSnapshot(next)
   } else if (command.type === 'addOwnerWithdrawal') {

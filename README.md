@@ -13,11 +13,11 @@ A simple cashbook for independent businesses. Track daily cash, bank deposits, m
 
 There are no bakery production, stock, multi-branch, or supplier-credit screens.
 
-## Owner and data-entry logins
+## Owner and supplier entry logins
 
-Owners use the full cashbook, balances, reminders, reports, backups and team settings. Invite a teammate from **Team & access** using their own email. They accept the invitation to join the **same business** with data-entry access. New users set a password through Supabase Auth’s invitation email; existing users sign in to accept. Invitations expire after 7 days and can be revoked. Owners can remove a teammate from **Team & access** after confirmation. Access is revoked in the database, existing entries and audit history are retained, and the person disappears from the active team. Owners cannot remove themselves or leave the business without an active owner. A fresh invitation restores access to the same business as data-entry staff; removing access does not delete the person’s login.
+Owners use the full cashbook, balances, reminders, reports, backups and team settings. Invite a teammate from **Team & access** using their own email. They accept the invitation to join the **same business** with Supplier entry access. New users set a password through Supabase Auth’s invitation email; existing users sign in to accept. Invitations expire after 7 days and can be revoked. Owners can remove a teammate from **Team & access** after confirmation. Access is revoked in the database, existing entries and audit history are retained, and the person disappears from the active team. Owners cannot remove themselves or leave the business without an active owner. A fresh invitation restores access to the same business as Supplier entry staff; removing access does not delete the person’s login.
 
-Data-entry staff can record income, expenses, transfers, issued/received cheques, and physical opening/closing cash counts. Their workspace has no dashboard, balances, transaction history, reminders, reports or exports. Cash counts start blank and require a note. Only owners/managers confirm cheque clearance. SQL policies and RPC checks enforce these restrictions even outside the interface; submissions retain the actor and time in the owner’s audit log. Existing manager memberships keep financial access; only owners manage invitations and roles.
+Staff with **Supplier entry** access can record new paid or unpaid purchases with item quantities and prices. A paid purchase posts a linked expense automatically. Database permissions reserve purchase history, later payments and the rest of the cashbook for owners and managers. Only owners manage invitations and team roles.
 
 ## Employees, attendance and salary
 
@@ -29,7 +29,7 @@ Enable EPF and/or ETF per employee when applicable. Defaults are employee EPF **
 
 Approval locks that month’s attendance and does not move money. Record full or partial salary, EPF and ETF payments when actually paid; each creates one cashbook expense. Salary advances are expenses when paid, and can be allocated as deductions or carried forward. An advance deduction does not create another expense. Void an unpaid run with a reason to correct it; runs with payments retain their approved history. Download a salary slip or the monthly attendance, salary and contributions report as a PDF.
 
-Employee records and payroll are private to business owners, enforced by database permissions. Managers retain their financial cashbook access but cannot read employee details; data-entry users cannot access employee records.
+Employee records and payroll are private to business owners, enforced by database permissions. Managers retain their financial cashbook access but cannot read employee details; supplier entry users cannot access employee records.
 
 ## Personal cashbook and supplier purchases
 
@@ -73,7 +73,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY
 
 Vercel builds require a configured Supabase connection. An intentional hosted demo requires `VITE_CASHDESK_DEMO=true`; a production build no longer silently falls back to browser-only records.
 
-Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 8** adds private cashbooks, linked owner withdrawals and itemized supplier purchases. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
+Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 9** restricts staff logins to supplier purchase entry. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
 
 For a new cafe, sign up or create an Auth user, verify the email, sign in, and complete the short cafe setup. Enter starting bank/safe balances; count your cash drawer when opening the first day. Owners invite teammates from **Team & access**. No sample transactions are uploaded to a connected business.
 
