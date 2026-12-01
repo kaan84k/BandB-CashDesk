@@ -212,3 +212,14 @@ th{background:#f4f7fb;color:#74839b;border-color:#e3e9f3;font-size:12px;letter-s
 
 .staff-main.staff-purchase-main { max-width: 880px; }
 .staff-purchase-main .staff-form-panel > .entry-confirmation { margin-top: 18px; }
+
+.auth-status .button {
+  margin-top: 0;
+}
+
+.auth-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #4f607c;
+}

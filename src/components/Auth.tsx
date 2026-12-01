@@ -1,15 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, BookOpen, Check, LoaderCircle, LogOut, ArrowLeftRight } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { ArrowLeft, ArrowRight, Check, LoaderCircle, LogOut } from 'lucide-react'
 import { supabase, useStore } from '../lib/store'
 import { errorMessage } from './EntryForm'
 import { parseMoney } from '../lib/domain'
-
-function AuthLayout({ children }: { children: ReactNode }) {
-  return <div className="login-layout"><section className="login-story">
-    <div className="brand"><img src="/favicon.svg" width="42" height="42" alt=""/><div><strong>Cashflow</strong><small>BUSINESS CASHBOOK</small></div></div>
-    <div><span className="eyebrow">YOUR BUSINESS, CONNECTED.</span><h1>One workspace.<br/>Every cash movement.</h1><p>A clear view of daily cash, bank deposits, safe transfers and cheques. Built around your business.</p><div className="login-illustration"><BookOpen size={96} strokeWidth={1}/><ArrowLeftRight size={58} strokeWidth={1}/></div></div><small>Clear records. Confident decisions.</small>
-  </section><section className="login-main">{children}</section></div>
-}
+import { AuthLayout } from './AuthLayout'
 
 export function Login() {
   const [mode, setMode] = useState<'login'|'signup'|'reset'>('login')
@@ -36,7 +30,7 @@ export function Login() {
   return <AuthLayout><form onSubmit={submit} className="login-form">
     <span className="eyebrow">YOUR BUSINESS WORKSPACE</span>
     <h2>{mode === 'reset' ? 'A fresh password.' : mode === 'signup' ? 'Start with a little clarity.' : 'Good to see you again.'}</h2>
-    <p>{mode === 'reset' ? 'We’ll email you a link to reset your password.' : mode === 'signup' ? 'Create an owner account for a new business workspace.' : 'Sign in to your Your business workspace.'}</p>
+    <p>{mode === 'reset' ? 'We’ll email you a link to reset your password.' : mode === 'signup' ? 'Create an owner account for a new business workspace.' : 'Sign in to your business workspace.'}</p>
     {error && <div className="form-error" role="alert">{error}</div>}
     {sent && <div className="info-callout" role="status"><Check size={18}/><p>{sent}</p></div>}
     <label>Email address<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@yourbusiness.com"/></label>

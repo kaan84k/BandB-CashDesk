@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronRight, LockKeyhole, LogOut, ShoppingBag } from 'lu
 import { supabase, useStore } from '../lib/store'
 import { SupplierPurchaseForm } from '../components/SupplierPurchase'
 import { Empty } from '../components/ui'
+import { Brand } from '../components/Brand'
 
 export default function StaffEntry() {
   const {entryData: context, online, syncError, refresh, syncing, setRecovery} = useStore()
@@ -24,7 +25,7 @@ export default function StaffEntry() {
 
   return <div className="staff-shell">
     <header className="staff-header">
-      <a href="/entry" className="brand"><img src="/favicon.svg" alt="" width="36" height="36"/><div><strong>Cashflow</strong><small>WORKSPACE</small></div></a>
+      <a href="/entry"><Brand size={36}/></a>
       <div className="staff-user">
         <span className="access-pill"><ShoppingBag size={14}/>Supplier entry</span>
         <span>{context.user.name}</span>

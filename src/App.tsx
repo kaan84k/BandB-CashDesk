@@ -6,6 +6,8 @@ import { formatDate, reminders, today, type CashDay, type Cheque, type Transacti
 import { EntryForm, ChequeStatusForm, type FormKind } from './components/EntryForm'
 import { CashDayForm, TransferForm } from './components/CashForms'
 import { Login, SetPassword, WorkspaceSetup, JoinCafe } from './components/Auth'
+import { AuthStatus } from './components/AuthLayout'
+import { Brand } from './components/Brand'
 import { PurchaseItems, SupplierPurchaseForm } from './components/SupplierPurchase'
 import { attendanceReminder } from './lib/employment'
 import { Modal, Money, Badge } from './components/ui'
@@ -14,7 +16,6 @@ import StaffEntry from './pages/StaffEntry'
 const Personal=lazy(()=>import('./pages/Personal')),Purchases=lazy(()=>import('./pages/Purchases'))
 const Team=lazy(()=>import('./pages/Team')),Employees=lazy(()=>import('./pages/Employees'))
 const Ledger=lazy(()=>import('./pages/Ledger')),Accounts=lazy(()=>import('./pages/Accounts')),Cheques=lazy(()=>import('./pages/Cheques')),Reminders=lazy(()=>import('./pages/Reminders')),Reports=lazy(()=>import('./pages/Reports')),Settings=lazy(()=>import('./pages/Settings'))
-export function Brand(){return <div className="brand"><img src="/favicon.svg" alt="" width="42" height="42"/><div><strong>Cashflow</strong><small>BUSINESS CASHBOOK</small></div></div>}
 const navigation=[{to:'/',label:'Today',icon:LayoutDashboard},{to:'/transactions',label:'Cashbook',icon:BookOpen},{to:'/purchases',label:'Supplier purchases',icon:ShoppingBag},{to:'/accounts',label:'Bank & safe',icon:Landmark},{to:'/cheques',label:'Cheques',icon:ReceiptText},{to:'/reminders',label:'Reminders',icon:Bell},{to:'/reports',label:'Reports',icon:ChartNoAxesCombined}]
 export default function App(){
   const store=useStore(),{data,user,loading,error,demo,session,refresh,reset,notice,notify,workspaceSetup,branchAccessRequired,recovery,syncError,syncing,online,lastSyncedAt}=store
@@ -29,15 +30,15 @@ export default function App(){
   const title=personalMode ? 'Personal cashbook' : navigation.find(n=>n.to===location.pathname)?.label??(location.pathname==='/entry'?'Supplier purchases':location.pathname==='/team'?'Team & access':location.pathname==='/employees'?'Employees & salary':'Settings')
   useEffect(()=>{setMobile(false);window.scrollTo(0,0);document.title=`${title} · Cashflow`},[location.pathname,title])
   useEffect(()=>{setMobile(false);setForm(null);setCheque(null);setTransaction(null);setTransfer(null);setCashDay(null)},[user?.id,user?.role])
-  if(loading)return <div className="loading-screen"><Brand/><RefreshCw size={22} className="spin"/><p>Opening your cashbook…</p></div>
-  if(error)return <div className="loading-screen"><Brand/><h1>Let’s get you connected.</h1><p className="connection-error" role="alert">{error}</p><button className="button primary" onClick={()=>void refresh()}>Try again</button>{session&&<button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button>}{demo&&<button className="button secondary" onClick={()=>{if(window.confirm('Replace this browser’s demo with sample business records?'))void reset()}}>Reset local demo</button>}</div>
+  if(loading)return <AuthStatus><div className="auth-progress" role="status"><RefreshCw size={22} className="spin" aria-hidden="true"/>Opening your cashbook…</div></AuthStatus>
+  if(error)return <AuthStatus title="Let’s get you connected."><div className="form-error" role="alert">{error}</div><button className="button primary" onClick={()=>void refresh()}>Try again</button>{session&&<button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button>}{demo&&<button className="button secondary" onClick={()=>{if(window.confirm('Replace this browser’s demo with sample business records?'))void reset()}}>Reset local demo</button>}</AuthStatus>
   if(!demo&&!session)return <Login/>
   if(!demo&&session&&recovery)return <SetPassword/>
   if(store.invitations.length)return <JoinCafe/>
   if(store.entryData?.role==='staff')return <StaffEntry/>
-  if(store.accessRemoved)return <div className="loading-screen"><Brand/><h1>Your access has been removed.</h1><p>Your business owner removed this account’s access. Ask them for a new invitation to restore access.</p><button className="button primary" onClick={()=>void refresh()}>Refresh access</button><button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button></div>
+  if(store.accessRemoved)return <AuthStatus title="Your access has been removed."><p>Your business owner removed this account’s access. Ask them for a new invitation to restore access.</p><button className="button primary" onClick={()=>void refresh()}>Refresh access</button><button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button></AuthStatus>
   if(workspaceSetup)return <WorkspaceSetup/>
-  if(!data||!user)return <div className="loading-screen"><Brand/><h1>Your business needs access.</h1><p>{branchAccessRequired?'Ask the owner to grant access to the business.':'Ask your business owner to invite you.'}</p><button className="button primary" onClick={()=>void refresh()}>Refresh access</button><button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button></div>
+  if(!data||!user)return <AuthStatus title="Your business needs access."><p>{branchAccessRequired?'Ask the owner to grant access to the business.':'Ask your business owner to invite you.'}</p><button className="button primary" onClick={()=>void refresh()}>Refresh access</button><button className="button secondary" onClick={()=>void supabase?.auth.signOut()}>Sign out</button></AuthStatus>
   const chequeCount=reminders({...data,cheques:data.cheques.filter(c=>c.branchId===data.branches[0].id)},currentDay).length
   const attendanceCount=user.role==='owner'?attendanceReminder(data.employment,currentDay).unmarked.length:0
   const count=chequeCount+attendanceCount
