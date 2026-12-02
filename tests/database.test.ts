@@ -333,14 +333,18 @@ describe('owner employee attendance and payroll',()=>{
   expect((await snapshot()).transactions).toHaveLength(3)
  })
  it('recomputes attendance, half days, leave and editable contribution bases on the server',async()=>{
-  const e={...employee(),rate:2600000};await mutate('saveEmployee',e)
-  for(const [offset,status] of [[0,'present'],[1,'paid_leave'],[2,'unpaid_leave'],[3,'absent'],[4,'half_day']] as const)await mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:addDays(period(),offset),to:addDays(period(),offset),status,note:'Reviewed'})
-  const p={...input(e.id),eligible:2300000,allowance:100000};await approve(p)
+  const month=addDays(period(),-1).slice(0,7)+'-01'
+  const e={...employee(),joined:month,rate:2600000};await mutate('saveEmployee',e)
+  for(const [offset,status] of [[0,'present'],[1,'paid_leave'],[2,'unpaid_leave'],[3,'absent'],[4,'half_day']] as const){
+   const date=addDays(month,offset)
+   await mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:date,to:date,status,note:'Reviewed'})
+  }
+  const p={...input(e.id),month,eligible:2300000,allowance:100000};await approve(p)
   const run=(await snapshot()).employment.payrolls[0];expect(run.calculation).toMatchObject({paidUnits:2.5,unpaidUnits:2.5,gross:2450000,eligible:2300000,employeeEpf:184000,employerEpf:276000,etf:69000,net:2266000})
   expect(run.attendance).toHaveLength(5)
-  await expect(mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:period(),to:period(),status:'absent',note:''})).rejects.toThrow('locked')
-  await mutate('voidPayroll',{id:p.id,reason:'Attendance correction'});await mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:period(),to:period(),status:'off',note:'Corrected rest day'})
-  expect((await snapshot()).employment.payrolls[0].attendance.find(a=>a.date===period())?.status).toBe('present')
+  await expect(mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:month,to:month,status:'absent',note:''})).rejects.toThrow('locked')
+  await mutate('voidPayroll',{id:p.id,reason:'Attendance correction'});await mutate('setAttendance',{id:crypto.randomUUID(),employeeId:e.id,from:month,to:month,status:'off',note:'Corrected rest day'})
+  expect((await snapshot()).employment.payrolls[0].attendance.find(a=>a.date===month)?.status).toBe('present')
  })
  it('rejects client-forged or stale calculations without approving payroll',async()=>{
   const e=employee();await mutate('saveEmployee',e);const p=input(e.id),{calculatePayroll}=await import('../src/lib/employment'),s=await snapshot(),expected=calculatePayroll(s.employment,e,p)
