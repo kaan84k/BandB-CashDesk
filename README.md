@@ -35,6 +35,8 @@ Employee records and payroll are private to business owners, enforced by databas
 
 Use the **Business / Personal** switch to open your private cashbook. Owners and managers can add personal payment accounts, enter expenses, and review a monthly report by category. An owner can move money from a business account into a personal account with **Owner withdrawal**. Both balances update together. The withdrawal is shown separately from business operating expenses, and connected business backups exclude personal records.
 
+In the business **Record expense** form, choose **Personal** to move money to a personal account. Open **View spending** on the transfer in the Personal Cashbook to record individual expenses and see the amount remaining.
+
 Open **Reminders** to see active employees with unmarked attendance and select a status for each employee. Choose an earlier date to fill gaps from each employee’s joining date. Approved salary months remain locked.
 
 Open **Supplier purchases** or select **Supplier purchase** from Today or Cashbook to enter item quantities and prices. A paid purchase creates one linked business expense. An unpaid purchase stays available for review and can be marked paid later.
@@ -73,7 +75,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY
 
 Vercel builds require a configured Supabase connection. An intentional hosted demo requires `VITE_CASHDESK_DEMO=true`; a production build no longer silently falls back to browser-only records.
 
-Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 9** restricts staff logins to supplier purchase entry. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
+Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 10** adds personal spending linked to owner withdrawals. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
 
 For a new cafe, sign up or create an Auth user, verify the email, sign in, and complete the short cafe setup. Enter starting bank/safe balances; count your cash drawer when opening the first day. Owners invite teammates from **Team & access**. No sample transactions are uploaded to a connected business.
 

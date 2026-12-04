@@ -10,15 +10,17 @@ export const personalAccountSchema = z.object({
   id, name, openingBalance: cents,
 })
 export const personalExpenseSchema = z.object({
-  id, accountId: id, date, category: name, description: name, amount,
+  id, accountId: id, date, category: name, description: name, amount, withdrawalId: id.nullish(),
 })
-export const withdrawalSchema = personalExpenseSchema.omit({category: true, description: true}).extend({
+export const withdrawalSchema = personalExpenseSchema.omit({category: true, description: true, withdrawalId: true}).extend({
   branchId: id, businessAccountId: id,
 })
 const personalEntrySchema = personalExpenseSchema.extend({
   kind: z.enum(['expense', 'withdrawal']),
   businessTransactionId: id.nullable(),
-}).refine(entry => (entry.kind === 'withdrawal') === Boolean(entry.businessTransactionId))
+}).refine(entry => entry.kind === 'withdrawal'
+  ? Boolean(entry.businessTransactionId) && !entry.withdrawalId
+  : !entry.businessTransactionId)
 
 export const personalCashbookSchema = z.object({
   accounts: z.array(personalAccountSchema).default([]),

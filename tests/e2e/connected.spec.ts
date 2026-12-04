@@ -18,7 +18,7 @@ async function backend(page: Page, options: { setup?: boolean; missingSchema?: b
     if (url.pathname.endsWith('/recover')) { recoveries.push(body.email); await reply({}); return }
     if (url.pathname.endsWith('/user')) { if (request.method() === 'PUT') passwords.push(body.password); await reply(user); return }
     if (url.pathname.endsWith('/signup')) { await reply({ ...user, email_confirmed_at: null }); return }
-    if (url.pathname.endsWith('/cashdesk_health')) { await reply(options.missingSchema ? {code:'PGRST202',message:'Could not find function public.cashdesk_health'} : {app:'bb-cashdesk',schemaVersion:9}, options.missingSchema ? 404 : 200); return }
+    if (url.pathname.endsWith('/cashdesk_health')) { await reply(options.missingSchema ? {code:'PGRST202',message:'Could not find function public.cashdesk_health'} : {app:'bb-cashdesk',schemaVersion:10}, options.missingSchema ? 404 : 200); return }
     if (url.pathname.endsWith('/cashdesk_workspace_state')) { await reply(removed?{status:'access_removed'}:!joined?{status:'invitation_pending',invitations:[{id:'test-invitation',companyName:'Neighbourhood Store',invitedBy:'Business owner'}]}:{ status: setup ? 'setup_required' : 'ready',role:options.staff?'staff':'owner' }); return }
     if(url.pathname.endsWith('/cashdesk_accept_invitation')){joined=true;await reply(null);return}
     if(url.pathname.endsWith('/cashdesk_entry_context')){await reply({role:'staff',user:{...DEMO_USER,role:'staff'},cafe:{id:data.branches[0].id,name:'Neighbourhood Store'},branches:data.branches.map(({id,name})=>({id,name})),accounts:data.accounts.map(({id,branchId,name,type})=>({id,branchId,name,type,bank:''})),days:[]});return}

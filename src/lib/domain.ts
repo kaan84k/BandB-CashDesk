@@ -128,9 +128,20 @@ export function validateSnapshot(input: unknown): Snapshot {
   const currentDay = today()
   const transactionsById = new Map(s.transactions.map(t => [t.id, t]))
   const personalAccounts = new Set(s.personal.accounts.map(a => a.id))
+  const personalEntries = new Map(s.personal.entries.map(entry => [entry.id, entry]))
+  const allocatedByWithdrawal = new Map<string, number>()
   const linkedWithdrawals = new Set<string>()
   for (const entry of s.personal.entries) {
     if (!personalAccounts.has(entry.accountId) || entry.date > currentDay) throw new Error('Invalid personal cashbook entry')
+    if (entry.withdrawalId) {
+      const withdrawal = personalEntries.get(entry.withdrawalId)
+      if (withdrawal?.kind !== 'withdrawal' || withdrawal.accountId !== entry.accountId || entry.date < withdrawal.date) {
+        throw new Error('Choose a transfer to this personal account dated on or before the expense')
+      }
+      const total = (allocatedByWithdrawal.get(withdrawal.id) ?? 0) + entry.amount
+      if (total > withdrawal.amount) throw new Error('Amount exceeds the money left from this transfer')
+      allocatedByWithdrawal.set(withdrawal.id, total)
+    }
     if (!entry.businessTransactionId) continue
     if (linkedWithdrawals.has(entry.businessTransactionId)) throw new Error('Duplicate linked owner withdrawal')
     linkedWithdrawals.add(entry.businessTransactionId)

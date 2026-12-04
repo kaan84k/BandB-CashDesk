@@ -58,7 +58,7 @@ describe('connected startup and safe financial retries',()=>{
   it('exposes only the schema version to anonymous health checks',async()=>{
     await db.exec('reset role;set role anon')
     const result=await db.query<{health:unknown}>('select public.cashdesk_health() as health')
-    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:9})
+    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:10})
     await expect(db.query('select public.cashdesk_workspace_state()')).rejects.toThrow('permission denied')
   })
   it('reports missing branch access separately from first-run setup',async()=>{
@@ -158,7 +158,7 @@ describe('staff privacy and invitations',()=>{
     for(const table of ['accounts','transactions','cheques','suppliers','supplier_invoices','cash_days','bank_transfers','cheque_events','audit_logs','supplier_purchases','personal_entries','employees'])expect((await db.query(`select * from public.${table}`)).rows).toHaveLength(0)
     expect((await db.query('select id from public.members')).rows).toEqual([{id:STAFF}])
     await expect(rpc('cashdesk_balance_at',[CASH,today()])).rejects.toThrow('permission denied')
-    for(const helper of ['cashdesk_apply_command','cashdesk_apply_cafe_command','cashdesk_apply_legacy_command']){
+    for(const helper of ['cashdesk_apply_command','cashdesk_apply_cashbook_command','cashdesk_apply_cafe_command','cashdesk_apply_legacy_command']){
       await expect(rpc(helper,[{type:'addTransaction',payload:transaction()}])).rejects.toThrow('permission denied')
     }
     await expect(db.query('select * from public.staff_invitations')).rejects.toThrow('permission denied')
@@ -428,6 +428,36 @@ describe('private cashbooks and itemized supplier purchases',()=>{
     const s=await snapshot()
     expect(s.transactions).toHaveLength(0)
     expect(s.personal.entries).toHaveLength(0)
+  })
+
+  it('allocates private expenses to one withdrawal and rolls back excess or foreign allocations',async()=>{
+    const accountId=crypto.randomUUID(), otherAccount=crypto.randomUUID(), withdrawalId=crypto.randomUUID()
+    const date=today()
+    await mutate('addPersonalAccount',{id:accountId,name:'Private wallet',openingBalance:0})
+    await mutate('addPersonalAccount',{id:otherAccount,name:'Other wallet',openingBalance:0})
+    await mutate('addOwnerWithdrawal',{id:withdrawalId,accountId,businessAccountId:BANK,branchId:BR,date,amount:500000})
+    const movies={id:crypto.randomUUID(),accountId,withdrawalId,date,category:'Entertainment',description:'Movie tickets',amount:200000}
+    const dinner={...movies,id:crypto.randomUUID(),category:'Dining',description:'Dinner',amount:300000}
+    await mutate('addPersonalExpense',movies)
+    await mutate('addPersonalExpense',movies)
+    await expect(mutate('addPersonalExpense',{...dinner,amount:300001})).rejects.toThrow('money left')
+    await expect(mutate('addPersonalExpense',{...dinner,accountId:otherAccount})).rejects.toThrow('this personal account')
+    await expect(mutate('addPersonalExpense',{...dinner,date:addDays(date,-1)})).rejects.toThrow('dated on or before')
+    await mutate('addPersonalExpense',dinner)
+    const s=await snapshot()
+    expect(s.personal.entries).toHaveLength(3)
+    expect(s.personal.entries.filter(entry=>entry.withdrawalId===withdrawalId)).toEqual(expect.arrayContaining([
+      expect.objectContaining(movies),expect.objectContaining(dinner),
+    ]))
+    expect(s.transactions).toEqual([expect.objectContaining({amount:500000,description:'Owner withdrawal',ownerWithdrawal:true})])
+    const {personalMonthlyReport}=await import('../src/lib/cashbooks')
+    expect(personalMonthlyReport(s.personal,date.slice(0,7))).toMatchObject({received:500000,spent:500000,closing:0})
+
+    await login(MANAGER)
+    const managerAccount=crypto.randomUUID()
+    await mutate('addPersonalAccount',{id:managerAccount,name:'Manager wallet',openingBalance:0})
+    await expect(mutate('addPersonalExpense',{...dinner,id:crypto.randomUUID(),accountId:managerAccount})).rejects.toThrow('Choose a transfer')
+    expect((await snapshot()).personal.entries).toHaveLength(0)
   })
 
   it('recomputes line totals and creates one expense whether saved paid or paid separately',async()=>{
