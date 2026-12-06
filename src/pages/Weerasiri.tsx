@@ -157,7 +157,7 @@ function DispatchRow({ row, editableSales, expanded, toggle }: {
       <td className="weera-units" role="cell"><dl>
         <div><dt>Sent</dt><dd>{number.format(row.sent)}</dd></div>
         <div><dt>Returned</dt><dd>{number.format(row.returned)}</dd></div>
-        <div><dt>Sold</dt><dd>{row.salesTracked ? number.format(row.sold) : <span className="weera-dash" aria-label="Sale needed">—</span>}</dd></div>
+        <div><dt>Sold</dt><dd>{number.format(row.sold)}</dd></div>
       </dl></td>
       <ValueCell label="Unit purchase price" value={row.unitPurchase} missing="Unit cost needed"/>
       <ValueCell label="Selling price" value={row.unitSale} note={row.priceSource === 'outlet' ? 'Outlet estimate' : undefined} missing="Selling price needed"/>
