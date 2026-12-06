@@ -499,9 +499,36 @@ describe('Weerasiri feed and branch controls', () => {
     expect((await db.query('select event from public.cashdesk_weerasiri_events')).rows).toEqual([])
   })
 
+  it('accepts dated prices separately, keeps the newest revision and controls user confirmations', async () => {
+    await seedFeed()
+    const price = { kind: 'outlet_price', id: 'outlet-price-2025-01-02-4', revision: 4,
+      day: dispatch.day, productId: dispatch.productId, amountMinor: 10000 }
+    const publishBatch = (events: object[]) => db.query('select public.cashdesk_accept_weerasiri_batch($1,$2::jsonb)',
+      [token, JSON.stringify(events)])
+    await publishBatch([dispatch, price])
+    await publishBatch([{ ...price, amountMinor: 5000, revision: 3 }])
+    expect((await db.query('select amount_minor,source_revision from public.cashdesk_weerasiri_prices')).rows)
+      .toEqual([{ amount_minor: 10000, source_revision: 4 }])
+    expect((await db.query('select id from public.cashdesk_weerasiri_events')).rows).toEqual([{ id: dispatch.id }])
+    await publishBatch([{ ...price, revision: 5, amountMinor: null }])
+    expect((await db.query('select amount_minor,source_revision from public.cashdesk_weerasiri_prices')).rows)
+      .toEqual([{ amount_minor: null, source_revision: 5 }])
+    const confirm = () => db.query(`insert into public.cashdesk_weerasiri_prices(branch_id,kind,source_key,amount_minor)
+      values ($1,'confirmed',$2,13000)`, [BR, dispatch.id])
+    await login(MANAGER)
+    await confirm()
+    expect((await db.query("select amount_minor,recorded_by from public.cashdesk_weerasiri_prices where kind='confirmed'")).rows)
+      .toEqual([{ amount_minor: 13000, recorded_by: MANAGER }])
+    await login(STAFF)
+    await expect(confirm()).rejects.toThrow()
+    await login(OUTSIDER)
+    expect((await db.query('select amount_minor from public.cashdesk_weerasiri_prices')).rows).toEqual([])
+  })
+
   it('records sale amendments without double counting and guards the quantity after supplier returns', async () => {
     await seedFeed()
     await publish([{ ...dispatch, id: 'returned', kind: 'supplier_return', quantity: 2 }])
+    await db.exec("reset role;update public.cashdesk_weerasiri_feeds set tracking_from='2025-01-04' where source='manual'")
     await login(MANAGER)
     const sale = crypto.randomUUID()
     const insert = (revision: number, quantity: number, paid: number, saleId = sale, dispatchId = dispatch.id) =>

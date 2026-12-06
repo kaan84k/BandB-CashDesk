@@ -14,7 +14,7 @@ const sale: ManualSale = {
   sale_id: 'receipt-1', revision: 1, dispatch_id: first.id, reference: '1', sold_at: '2026-12-02T05:00:00Z',
   quantity: 35, returned_units: 0, restocked_units: 0, net_sales_minor: 420000, paid_minor: 400000, voided: false,
 }
-const basic = { registerReady: false, useOutletCost: true, manualFrom: first.day }
+const basic = { registerReady: false, useOutletCost: true }
 
 describe('Weerasiri reporting', () => {
   it('uses historical dispatch prices and separates expected sales, billed sales, and collections', () => {
@@ -31,8 +31,23 @@ describe('Weerasiri reporting', () => {
     const report = weerasiriReport([{ ...first, sellingMinor: null }, supplierReturn], [], [], {
       ...basic, sales: [{ ...sale, paid_minor: null }],
     })
-    expect(report.rows[0]).toMatchObject({ purchase: null, expected: null, actual: 420000, paymentsComplete: false })
+    expect(report.rows[0]).toMatchObject({ purchase: 400000, pendingCreditIds: ['ret'], expected: null, actual: 420000, paymentsComplete: false })
     expect(weerasiriReport([first], [], [], { ...basic, useOutletCost: false }).rows[0].unitPurchase).toBeNull()
+  })
+
+  it('estimates from the matching Outlet day and gives a confirmed BandB price priority', () => {
+    const dispatch = { ...first, sellingMinor: null }
+    const reference = { kind: 'outlet_close' as const, source_key: 'price-4', product_id: '4',
+      price_day: first.day, amount_minor: 10000 }
+    expect(weerasiriReport([dispatch, supplierReturn], [], [], { ...basic, prices: [reference] }).rows[0])
+      .toMatchObject({ unitSale: 10000, priceSource: 'outlet', expected: 450000, salesTracked: false, paymentsComplete: false })
+    expect(weerasiriReport([dispatch], [], [], { ...basic, prices: [{ ...reference, price_day: '2026-12-02' }] }).rows[0].unitSale)
+      .toBeNull()
+    expect(weerasiriReport([first], [], [], { ...basic, prices: [reference] }).rows[0])
+      .toMatchObject({ unitSale: 12000, priceSource: 'dispatch' })
+    expect(weerasiriReport([first], [], [], { ...basic, prices: [reference, {
+      kind: 'confirmed', source_key: first.id, product_id: null, price_day: null, amount_minor: 13000,
+    }] }).rows[0]).toMatchObject({ unitSale: 13000, priceSource: 'confirmed', expected: 650000 })
   })
 
   it('uses oldest verified stock across suppliers and applies customer refunds to the sold lot', () => {

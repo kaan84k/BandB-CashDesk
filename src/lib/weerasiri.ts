@@ -7,6 +7,9 @@ export type ProductMapping = {
   opening_other_units: number
 }
 export type AmountConfirmation = { movement_id: string; amount_minor: number }
+export type PriceRecord =
+  | { kind: 'outlet_close'; source_key: string; product_id: string; price_day: string; amount_minor: number | null }
+  | { kind: 'confirmed'; source_key: string; product_id: null; price_day: null; amount_minor: number }
 export type FeedStatus = {
   id: string; label: string; source: 'outlet' | 'register' | 'manual'; enabled: boolean;
   last_seen_at: string | null; tracking_from: string | null; use_outlet_cost: boolean
@@ -31,6 +34,9 @@ export type DispatchSummary = {
   available: number
   unitPurchase: number | null
   purchase: number | null
+  pendingCreditIds: string[]
+  unitSale: number | null
+  priceSource: 'confirmed' | 'dispatch' | 'outlet' | null
   expected: number | null
   actual: number
   received: number
@@ -57,9 +63,9 @@ const groupKey = (day: string, productId: string) => day + ':' + productId
 
 export function weerasiriReport(
   events: FeedEvent[], mappings: ProductMapping[], amounts: AmountConfirmation[],
-  options: { registerReady: boolean; useOutletCost: boolean; manualFrom?: string; sales?: ManualSale[] },
+  options: { registerReady: boolean; useOutletCost: boolean; sales?: ManualSale[]; prices?: PriceRecord[] },
 ) {
-  const { registerReady, manualFrom, useOutletCost, sales = [] } = options
+  const { registerReady, useOutletCost, sales = [], prices = [] } = options
   const mappingBySku = new Map(mappings.map(mapping => [mapping.sku, mapping]))
   const mappingByProduct = new Map(mappings.map(mapping => [mapping.outlet_product_id, mapping]))
   const confirmations = new Map(amounts.map(item => [item.movement_id, item.amount_minor]))
@@ -67,19 +73,30 @@ export function weerasiriReport(
     .sort((left, right) => Date.parse(left.at) - Date.parse(right.at) || left.id.localeCompare(right.id))
   const rows: DispatchSummary[] = []
   const rowsByDay = new Map<string, DispatchSummary[]>()
-  const pendingCredits = new Set<DispatchSummary>()
+  const outletPrices = new Map<string, number | null>()
+  const confirmedPrices = new Map<string, number>()
+  for (const price of prices) {
+    if (price.kind === 'outlet_close') outletPrices.set(groupKey(price.price_day, price.product_id), price.amount_minor)
+    else confirmedPrices.set(price.source_key, price.amount_minor)
+  }
   let unmatchedReturns = 0
   for (const movement of movements) {
     if (movement.kind !== 'dispatch') continue
     const mapping = mappingByProduct.get(movement.productId)
     const confirmedCost = confirmations.get(movement.id) ?? (useOutletCost ? movement.quotedPurchaseMinor : null)
-    const salesTracked = (registerReady && !!mapping && movement.day >= mapping.track_from) || (!!manualFrom && movement.day >= manualFrom)
+    const salesTracked = registerReady && !!mapping && movement.day >= mapping.track_from
+    const key = groupKey(movement.day, movement.productId)
+    const confirmedPrice = confirmedPrices.get(movement.id)
+    const sourcePrice = outletPrices.get(key) ?? null
+    const unitSale = confirmedPrice ?? movement.sellingMinor ?? sourcePrice
+    const priceSource = confirmedPrice !== undefined ? 'confirmed'
+      : movement.sellingMinor !== null ? 'dispatch' : sourcePrice !== null ? 'outlet' : null
     const row: DispatchSummary = {
       dispatch: movement, sent: movement.quantity, returned: 0, sold: 0, available: movement.quantity,
       unitPurchase: confirmedCost, purchase: confirmedCost === null ? null : confirmedCost * movement.quantity,
+      pendingCreditIds: [], unitSale, priceSource,
       expected: null, actual: 0, received: 0, salesTracked, paymentsComplete: salesTracked, bills: [],
     }
-    const key = groupKey(movement.day, movement.productId)
     const peers = rowsByDay.get(key) ?? []
     peers.push(row)
     rowsByDay.set(key, peers)
@@ -93,7 +110,7 @@ export function weerasiriReport(
       const quantity = Math.min(movement.quantity - assigned, row.sent - row.returned)
       if (quantity === 0) continue
       row.returned += quantity
-      if (credit === undefined) pendingCredits.add(row)
+      if (credit === undefined) row.pendingCreditIds.push(movement.id)
       else if (row.purchase !== null) row.purchase -= allocation(credit, assigned, assigned + quantity, movement.quantity)
       assigned += quantity
     }
@@ -122,10 +139,9 @@ export function weerasiriReport(
       lot: { dispatch: null, remaining: mapping.opening_other_units } })
   }
   for (const row of rows) {
-    if (pendingCredits.has(row)) row.purchase = null
     const kept = row.sent - row.returned
     row.available = Math.max(0, kept - (manualStock.get(row.dispatch.id) ?? 0))
-    row.expected = row.dispatch.sellingMinor === null ? null : kept * row.dispatch.sellingMinor
+    row.expected = row.unitSale === null ? null : kept * row.unitSale
     const mapping = mappingByProduct.get(row.dispatch.productId)
     if (mapping && row.dispatch.day >= mapping.track_from) {
       timeline.push({ type: 'stock', at: Math.max(Date.parse(row.dispatch.at), Date.parse(row.dispatch.day + 'T00:00:00+05:30')),

@@ -24,7 +24,7 @@ Deno.serve(async request => {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!url || !key) return respond(503, { error: 'Feed is unavailable.' })
   try {
-    const upstream = await fetch(url + '/rest/v1/rpc/cashdesk_accept_weerasiri_feed', {
+    const upstream = await fetch(url + '/rest/v1/rpc/cashdesk_accept_weerasiri_batch', {
       method: 'POST',
       headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, events: result.data.events }),

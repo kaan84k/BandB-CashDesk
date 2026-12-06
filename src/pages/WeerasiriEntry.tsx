@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Empty, Money, PageHeading } from '../components/ui'
 import { formatDate, today } from '../lib/domain'
 import { supabase, useStore } from '../lib/store'
@@ -17,12 +17,14 @@ function moneyField(form: FormData, name: string) {
   return Number(whole) * 100 + Number(cents.padEnd(2, '0'))
 }
 
-function SaleForm({ branchId, rows, sale, onSaved }: {
-  branchId: string; rows: DispatchSummary[]; sale?: ManualSale; onSaved: () => void
+function SaleForm({ branchId, rows, sale, preferredDispatch, onSaved }: {
+  branchId: string; rows: DispatchSummary[]; sale?: ManualSale; preferredDispatch?: string; onSaved: () => void
 }) {
   const { online } = useStore()
   const [id] = useState(() => sale?.sale_id ?? crypto.randomUUID())
-  const [product, setProduct] = useState('')
+  const preferred = rows.find(row => row.dispatch.id === preferredDispatch && row.available > 0)
+  const [product, setProduct] = useState(() => preferred?.dispatch.productId ?? '')
+  const [dispatchId, setDispatchId] = useState(() => preferred?.dispatch.id ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const available = rows.filter(row => row.available > 0)
@@ -30,6 +32,7 @@ function SaleForm({ branchId, rows, sale, onSaved }: {
     .sort((a, b) => a[1].localeCompare(b[1]))
   const dispatches = available.filter(row => row.dispatch.productId === product)
     .sort((a, b) => a.dispatch.day.localeCompare(b.dispatch.day) || Date.parse(a.dispatch.at) - Date.parse(b.dispatch.at))
+  const selected = dispatches.find(row => row.dispatch.id === dispatchId) ?? dispatches[0]
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -49,6 +52,10 @@ function SaleForm({ branchId, rows, sale, onSaved }: {
     const at = sale?.sold_at ?? String(fields.get('soldAt')) + ':00+05:30'
     if (!Number.isFinite(Date.parse(at)) || Date.parse(at) > Date.now()) {
       setError('Enter a valid sale date and time through now.')
+      return
+    }
+    if (!sale && (!selected || String(fields.get('soldAt')).slice(0, 10) < selected.dispatch.day)) {
+      setError('Enter a sale date on or after the selected dispatch.')
       return
     }
     const payload = {
@@ -84,18 +91,18 @@ function SaleForm({ branchId, rows, sale, onSaved }: {
   return <form className="panel entry-form" onSubmit={event => void save(event)}>
     <h2>{sale ? 'Update ' + sale.reference : 'Record a Weerasiri sale'}</h2>
     {!sale && <>
-      <label>Product<select value={product} required onChange={event => setProduct(event.target.value)}>
+      <label>Product<select value={product} required onChange={event => { setProduct(event.target.value); setDispatchId('') }}>
         <option value="">Choose product</option>{products.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select></label>
-      <label>Dispatch<select name="dispatch" key={product} required disabled={!product}>
+      <label>Dispatch<select name="dispatch" value={selected?.dispatch.id ?? ''} onChange={event => setDispatchId(event.target.value)} required disabled={!product}>
         {dispatches.length === 0 && <option value="">Choose a product first</option>}
         {dispatches.map(row => <option key={row.dispatch.id} value={row.dispatch.id}>
           {formatDate(row.dispatch.day)} · {row.available} units available
         </option>)}
       </select></label>
       <label>Bill reference<input name="reference" maxLength={64} required/></label>
-      <label>Sale date and time (Sri Lanka)<input type="datetime-local" name="soldAt" defaultValue={localNow()} max={today() + 'T23:59'} required/></label>
-      <label>Quantity sold<input name="quantity" type="number" defaultValue={1} min={1} max={999999} required/></label>
+      <label>Sale date and time (Sri Lanka)<input type="datetime-local" name="soldAt" defaultValue={localNow()} min={selected ? selected.dispatch.day + 'T00:00' : undefined} max={today() + 'T23:59'} required/></label>
+      <label>Quantity sold<input name="quantity" type="number" defaultValue={1} min={1} max={selected?.available ?? 999999} required/></label>
     </>}
     <label>Actual sales after discounts and refunds (LKR)<input name="sales" inputMode="decimal" defaultValue={sale ? rupees(sale.net_sales_minor) : ''} required/></label>
     <label>Money received after refunds (LKR)<input name="paid" inputMode="decimal" defaultValue={sale ? rupees(sale.paid_minor) : ''} placeholder="Blank if unconfirmed"/></label>
@@ -110,47 +117,66 @@ function SaleForm({ branchId, rows, sale, onSaved }: {
 }
 
 type Movement = Extract<FeedEvent, { kind: 'dispatch' | 'supplier_return' }>
-function ConfirmAmount({ branchId, movements, onSaved }: { branchId: string; movements: Movement[]; onSaved: () => void }) {
+type AmountKind = 'credit' | 'purchase' | 'selling'
+const amountLabels: Record<AmountKind, string> = {
+  credit: 'Total supplier credit (LKR)', purchase: 'Unit purchase price (LKR)', selling: 'Confirmed BandB selling price per unit (LKR)',
+}
+
+function ConfirmAmount({ branchId, movements, initialKind, preferredMovement, onSaved }: {
+  branchId: string; movements: Movement[]; initialKind: AmountKind; preferredMovement?: string; onSaved: (kind: AmountKind) => void
+}) {
   const { online } = useStore()
-  const [kind, setKind] = useState<Movement['kind']>('supplier_return')
+  const [kind, setKind] = useState<AmountKind>(initialKind)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const choices = movements.filter(item => item.kind === (kind === 'credit' ? 'supplier_return' : 'dispatch'))
+  const defaultMovement = choices.some(item => item.id === preferredMovement) ? preferredMovement : ''
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!supabase || !online || busy) return
     const form = event.currentTarget
     const fields = new FormData(form)
     const amount = moneyField(fields, 'amount')
-    if (amount === null || (kind === 'dispatch' && amount > 999_999_999)) { setError('Enter a valid LKR amount.'); return }
+    if (amount === null || (kind !== 'credit' && amount > 999_999_999)) { setError('Enter a valid LKR amount.'); return }
     setBusy(true)
     setError('')
     try {
-      const { error } = await supabase.from('cashdesk_weerasiri_amounts').insert({
-        branch_id: branchId, movement_id: fields.get('movement'), amount_minor: amount,
-      })
+      const movementId = String(fields.get('movement'))
+      const request = kind === 'selling'
+        ? supabase.from('cashdesk_weerasiri_prices').insert({ branch_id: branchId, kind: 'confirmed', source_key: movementId, amount_minor: amount })
+        : supabase.from('cashdesk_weerasiri_amounts').insert({ branch_id: branchId, movement_id: movementId, amount_minor: amount })
+      const { error } = await request
       if (error) setError('CashDesk could not save this amount. Check the selected dispatch or return.')
-      else { form.reset(); onSaved() }
-    } catch { setError('CashDesk could not confirm the supplier amount. Review the connection and retry.') } finally { setBusy(false) }
+      else { form.reset(); onSaved(kind) }
+    } catch { setError('CashDesk could not confirm the save. Review the connection and retry.') } finally { setBusy(false) }
   }
   return <form className="panel entry-form" onSubmit={event => void save(event)}>
-    <h2>Confirm a supplier amount</h2>
-    <label>Amount type<select value={kind} onChange={event => setKind(event.target.value === 'dispatch' ? 'dispatch' : 'supplier_return')}>
-      <option value="supplier_return">Credit for a supplier return</option><option value="dispatch">Purchase price per unit</option>
+    <h2>Confirm a price or credit</h2>
+    <label>Amount type<select value={kind} onChange={event => { setKind(event.target.value as AmountKind); setError('') }}>
+      <option value="credit">Credit for a supplier return</option><option value="purchase">Purchase price per unit</option>
+      <option value="selling">BandB selling price per unit</option>
     </select></label>
-    <label>{kind === 'dispatch' ? 'Dispatch' : 'Return'}<select name="movement" required key={kind}>
-      <option value="">Choose {kind === 'dispatch' ? 'dispatch' : 'return'}</option>
-      {movements.filter(item => item.kind === kind).map(item => <option value={item.id} key={item.id}>
+    <label>{kind === 'credit' ? 'Return' : 'Dispatch'}<select name="movement" required key={kind} defaultValue={defaultMovement}>
+      <option value="">Choose {kind === 'credit' ? 'return' : 'dispatch'}</option>
+      {choices.map(item => <option value={item.id} key={item.id}>
         {formatDate(item.day)} · {item.product} · {item.quantity} units
       </option>)}
     </select></label>
-    <label>{kind === 'dispatch' ? 'Unit purchase price (LKR)' : 'Total supplier credit (LKR)'}<input name="amount" inputMode="decimal" required/></label>
-    {kind === 'supplier_return' && <p className="form-note">Enter 0 to confirm a return with no credit.</p>}
+    <label>{amountLabels[kind]}<input name="amount" inputMode="decimal" required/></label>
+    {kind === 'credit' && <p className="form-note">Enter 0 if Weerasiri confirmed there was no credit.</p>}
+    {kind === 'selling' && <p className="form-note">Use BandB’s selling price on the dispatch date.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <button className="button primary" disabled={!online || busy}>{busy ? 'Saving…' : 'Save amount'}</button>
   </form>
 }
 
 function Entry({ branchId }: { branchId: string }) {
+  const [params] = useSearchParams()
+  const requestedKind = params.get('kind')
+  const amountFirst = requestedKind === 'selling' || requestedKind === 'credit'
+  const preferredMovement = params.get('movement') ?? undefined
+  const preferredDispatch = params.get('dispatch') ?? undefined
   const { data, error, reload } = useWeerasiri(branchId)
   const [editing, setEditing] = useState<string>()
   const [formKey, setFormKey] = useState(0)
@@ -164,10 +190,14 @@ function Entry({ branchId }: { branchId: string }) {
     .sort((a, b) => Date.parse(b.sold_at) - Date.parse(a.sold_at)).slice(0, 30)
   const movements = data.events.filter((item): item is Movement => item.kind === 'dispatch' || item.kind === 'supplier_return')
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  const amountForm = <ConfirmAmount branchId={branchId} movements={movements}
+    initialKind={requestedKind === 'selling' ? 'selling' : 'credit'} preferredMovement={preferredMovement}
+    onSaved={kind => { setSaved(kind === 'selling' ? 'Selling price confirmed.' : 'Supplier amount saved.'); reload?.() }}/>
   return <>
     {saved && <p role="status">{saved}</p>}
+    {amountFirst && amountForm}
     {data.feeds.some(feed => feed.source === 'manual' && feed.enabled) && <>
-      <SaleForm key={sale ? sale.sale_id + ':' + sale.revision : formKey} branchId={branchId} rows={report.rows} sale={sale}
+      <SaleForm key={sale ? sale.sale_id + ':' + sale.revision : formKey} branchId={branchId} rows={report.rows} sale={sale} preferredDispatch={preferredDispatch}
         onSaved={() => { setSaved('Sale saved.'); setEditing(undefined); setFormKey(value => value + 1); reload?.() }}/>
       <section className="panel">
         <h2>Saved sales</h2>
@@ -183,7 +213,7 @@ function Entry({ branchId }: { branchId: string }) {
         </table></div>}
       </section>
     </>}
-    <ConfirmAmount branchId={branchId} movements={movements} onSaved={() => { setSaved('Supplier amount saved.'); reload?.() }}/>
+    {!amountFirst && amountForm}
   </>
 }
 
@@ -191,7 +221,7 @@ export default function WeerasiriEntry() {
   const { data, branch, demo } = useStore()
   const branchId = branch === 'all' ? data?.branches[0]?.id : branch
   return <>
-    <PageHeading eyebrow="SUPPLIER PURCHASES" title="Weerasiri sales and credits" description="Record customer payments and supplier amounts in LKR."
+    <PageHeading eyebrow="SUPPLIER PURCHASES" title="Weerasiri sales, prices and credits" description="Record sales and confirm prices or supplier credits in LKR."
       action={<Link className="button secondary" to="/purchases/weerasiri">View live report</Link>}/>
     {demo ? <Empty title="Connected sales entry" description="Sign in to record Weerasiri sales for your branch."/> :
       branchId && <Entry key={branchId} branchId={branchId}/>}

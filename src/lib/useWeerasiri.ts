@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './store'
-import { weerasiriReport, type AmountConfirmation, type FeedStatus, type ManualSale, type ProductMapping } from './weerasiri'
+import { weerasiriReport, type AmountConfirmation, type FeedStatus, type ManualSale, type PriceRecord, type ProductMapping } from './weerasiri'
 import { eventSchema, type FeedEvent } from '../../supabase/functions/weerasiri-feed/protocol'
 
 type Data = {
@@ -9,6 +9,7 @@ type Data = {
   amounts: AmountConfirmation[]
   feeds: FeedStatus[]
   sales: ManualSale[]
+  prices: PriceRecord[]
   syncedAt: number
 }
 export function useWeerasiri(branchId: string) {
@@ -21,8 +22,10 @@ export function useWeerasiri(branchId: string) {
     if (!client) return
     const stored = new Map<string, FeedEvent>()
     const sales = new Map<string, ManualSale>()
+    const prices = new Map<string, PriceRecord>()
     let cursor = 0
     let salesCursor = 0
+    let priceCursor = 0
     let closed = false
     let busy = false
     let pending = false
@@ -65,9 +68,20 @@ export function useWeerasiri(branchId: string) {
           }
           if (rows.length < 500) break
         }
+        while (!closed) {
+          const { data: rows, error: priceError } = await client.from('cashdesk_weerasiri_prices')
+            .select('change_no,kind,source_key,product_id,price_day,amount_minor')
+            .eq('branch_id', branchId).gt('change_no', priceCursor).order('change_no').limit(500)
+          if (priceError) throw priceError
+          for (const row of rows) {
+            prices.set(row.kind + ':' + row.source_key, row as PriceRecord)
+            priceCursor = row.change_no
+          }
+          if (rows.length < 500) break
+        }
         if (!closed) {
           setData({ events: [...stored.values()], mappings: mappings.data, amounts: amounts.data,
-            feeds: feeds.data as FeedStatus[], sales: [...sales.values()], syncedAt: Date.now() })
+            feeds: feeds.data as FeedStatus[], sales: [...sales.values()], prices: [...prices.values()], syncedAt: Date.now() })
           setError('')
         }
       } catch {
@@ -79,7 +93,7 @@ export function useWeerasiri(branchId: string) {
     }
 
     const channel = client.channel('weerasiri:' + branchId, { config: { private: true } })
-    for (const table of ['cashdesk_weerasiri_events', 'cashdesk_weerasiri_products', 'cashdesk_weerasiri_amounts', 'cashdesk_weerasiri_sales']) {
+    for (const table of ['cashdesk_weerasiri_events', 'cashdesk_weerasiri_products', 'cashdesk_weerasiri_amounts', 'cashdesk_weerasiri_sales', 'cashdesk_weerasiri_prices']) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table, filter: 'branch_id=eq.' + branchId }, () => void refresh())
     }
     channel.subscribe(status => {
@@ -110,9 +124,9 @@ export function useWeerasiri(branchId: string) {
 
 export function buildWeerasiriReport(data: Data) {
   return weerasiriReport(data.events, data.mappings, data.amounts, {
-    registerReady: data.feeds.some(feed => feed.source === 'register' && !!feed.last_seen_at),
+    registerReady: data.feeds.some(feed => feed.enabled && feed.source === 'register' && !!feed.last_seen_at),
     useOutletCost: data.feeds.some(feed => feed.source === 'outlet' && feed.use_outlet_cost),
-    manualFrom: data.feeds.find(feed => feed.source === 'manual')?.tracking_from ?? undefined,
+    prices: data.prices,
     sales: data.sales,
   })
 }

@@ -1,11 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
-import { applyCommand, today, type Command } from '../../src/lib/domain'
+import { addDays, applyCommand, today, type Command } from '../../src/lib/domain'
 import { createDemo, DEMO_USER } from '../../src/lib/seed'
 
-async function backend(page: Page, options: { setup?: boolean; missingSchema?: boolean; staff?:boolean; invitation?:boolean; removed?:boolean; weerasiri?:boolean } = {}) {
+async function backend(page: Page, options: { setup?: boolean; missingSchema?: boolean; staff?:boolean; invitation?:boolean; removed?:boolean; weerasiri?:boolean; weerasiriHistory?:boolean } = {}) {
   let data = createDemo(), setup = options.setup ?? false
   let removed=options.removed??false, financeReads=0, joined=!options.invitation, mutationCalls = 0, loseSaveResponse = false, loseRefresh = false, failNextSnapshot = false
   const manualSales: Array<Record<string, unknown>> = []
+  const dispatchDay = options.weerasiriHistory ? addDays(today(), -1) : today()
+  const priceRecords: Array<Record<string, unknown>> = options.weerasiriHistory ? [{
+    change_no:1,kind:'outlet_close',source_key:'bread-price',product_id:'22',price_day:dispatchDay,amount_minor:10000,
+  }] : []
   const receipts = new Map<string, string>(), recoveries: string[] = [], passwords: string[] = []
   const user = { id: DEMO_USER.id, aud: 'authenticated', role: 'authenticated', email: DEMO_USER.email, email_confirmed_at: new Date().toISOString(), created_at: new Date().toISOString(), app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, identities: [] }
   const token = [Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, role: 'authenticated', aud: 'authenticated', email: user.email, iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000)+3600 })).toString('base64url'), 'test-signature'].join('.')
@@ -53,9 +57,16 @@ async function backend(page: Page, options: { setup?: boolean; missingSchema?: b
     if (options.weerasiri && url.pathname.endsWith('/cashdesk_weerasiri_events')) {
       await reply(Number(url.searchParams.get('change_no')?.slice(3) ?? 0) ? [] : [
         { id:'bread-dispatch',source:'outlet',change_no:1,event:{ kind:'dispatch',id:'bread-dispatch',revision:1,
-          day:today(),at:today()+'T00:00:00+05:30',productId:'22',product:'Weerasiri Bread',quantity:50,
-          quotedPurchaseMinor:8000,sellingMinor:12000 } },
+          day:dispatchDay,at:dispatchDay+'T00:00:00+05:30',productId:'22',product:'Weerasiri Bread',quantity:50,
+          quotedPurchaseMinor:8000,sellingMinor:options.weerasiriHistory ? null : 12000 } },
+        ...(options.weerasiriHistory ? [{id:'bread-return',source:'outlet',change_no:2,event:{kind:'supplier_return',
+          id:'bread-return',revision:1,day:dispatchDay,at:dispatchDay+'T10:00:00+05:30',productId:'22',product:'Weerasiri Bread',quantity:5}}] : []),
       ])
+      return
+    }
+    if (options.weerasiri && url.pathname.endsWith('/cashdesk_weerasiri_prices')) {
+      if (request.method() === 'POST') { priceRecords.push({ ...body,change_no:priceRecords.length+1 }); await reply(null,201) }
+      else await reply(priceRecords.filter(row => Number(row.change_no) > Number(url.searchParams.get('change_no')?.slice(3) ?? 0)))
       return
     }
     if (options.weerasiri && url.pathname.endsWith('/cashdesk_weerasiri_sales')) {
@@ -289,7 +300,7 @@ test('records a Weerasiri sale and shows its confirmed payment and dispatch cost
   await expect(page.locator('h1')).toContainText('Your business, today.')
   await page.goto('/purchases/weerasiri')
   await expect(page.getByRole('button',{name:'Weerasiri Bread'})).toBeVisible()
-  await page.getByRole('link',{name:'Record sale or credit'}).click()
+  await page.getByRole('link',{name:'Record sale, price or credit'}).click()
   await page.getByRole('combobox',{name:'Product',exact:true}).selectOption({label:'Weerasiri Bread'})
   await page.getByLabel('Bill reference',{exact:true}).first().fill('B-83')
   await page.getByLabel('Quantity sold').fill('35')
@@ -306,4 +317,29 @@ test('records a Weerasiri sale and shows its confirmed payment and dispatch cost
   await expect(page.getByText(/Bill B-83/)).toBeVisible()
   state.updateWeerasiriPayment(410000)
   await expect(row).toContainText('4,100',{timeout:7500})
+})
+
+
+test('shows historical Outlet estimates and pending credits without hiding the recorded costs',async({page})=>{
+  await backend(page,{weerasiri:true,weerasiriHistory:true})
+  await login(page)
+  await expect(page.locator('h1')).toContainText('Your business, today.')
+  await page.goto('/purchases/weerasiri')
+  const row=page.getByRole('row').filter({hasText:'Weerasiri Bread'})
+  await expect(row).toContainText('Outlet estimate')
+  await expect(row).toContainText('Credit pending')
+  await expect(row).toContainText('4,000')
+  await expect(row).toContainText('4,500')
+  await expect(page.getByText('Sales receipts needed',{exact:true})).toBeVisible()
+  expect(await page.locator('.weera-dispatches').evaluate(element => element.scrollWidth <= element.clientWidth + 2)).toBe(true)
+  await page.getByRole('button',{name:'Weerasiri Bread'}).click()
+  await page.getByRole('link',{name:'Confirm selling price'}).click()
+  await expect(page.getByRole('combobox',{name:'Amount type'})).toHaveValue('selling')
+  await expect(page.getByRole('combobox',{name:'Dispatch'}).first()).toHaveValue('bread-dispatch')
+  await page.getByLabel('Confirmed BandB selling price per unit (LKR)').fill('130')
+  await page.getByRole('button',{name:'Save amount'}).click()
+  await expect(page.getByText('Selling price confirmed.')).toBeVisible()
+  await page.getByRole('link',{name:'View live report'}).click()
+  await expect(row).not.toContainText('Outlet estimate')
+  await expect(row).toContainText('5,850')
 })
