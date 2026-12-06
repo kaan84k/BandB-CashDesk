@@ -4,7 +4,8 @@ import { useScope, useStore } from '../lib/store'
 import { formatDate, parseMoney, today, type Command } from '../lib/domain'
 import { personalBalance, personalMonthlyReport } from '../lib/cashbooks'
 import { errorMessage } from '../components/EntryForm'
-import { Badge, Empty, Modal, Money, PageHeading, PanelHeading } from '../components/ui'
+import { Empty, Modal, Money } from '../components/ui'
+import '../personal.css'
 
 type Form = 'account' | 'expense' | 'withdrawal'
 const formTitles = {account: 'Add personal account', expense: 'Record personal expense', withdrawal: 'Record owner withdrawal'}
@@ -17,47 +18,79 @@ export default function Personal() {
   const report = personalMonthlyReport(personal, month)
   const hasAccounts = personal.accounts.length > 0
 
-  return <>
-    <PageHeading eyebrow="PERSONAL CASHBOOK" title="Your personal cashbook." description="Track your spending and balances in this private space."
-      action={<div className="heading-actions">
-        {user?.role === 'owner' && hasAccounts && accounts.length > 0 && <button className="button secondary" onClick={() => setForm('withdrawal')}><ArrowLeftRight size={16}/>Owner withdrawal</button>}
-        {hasAccounts && <button className="button primary" onClick={() => setForm('expense')}><Plus size={17}/>Record personal expense</button>}
-      </div>}/>
-    <div className="reminder-status"><span className="notification-live"><LockKeyhole size={15}/> Private to your login</span></div>
-    <section className="panel">
-      <PanelHeading title="Personal balances" action={<button className="button secondary small" onClick={() => setForm('account')}><Plus size={16}/>Add personal account</button>}/>
-      {hasAccounts ? <div className="summary-row personal-balances">
-        <div><div><small>Total personal balance</small><strong><Money value={personalBalance(personal)}/></strong></div></div>
-        {personal.accounts.map(a => <div key={a.id}><div><small>{a.name}</small><strong><Money value={personalBalance(personal, a.id)}/></strong></div></div>)}
-      </div> : <Empty title="Set up your first personal account" description="Add a wallet or bank account and enter its starting balance." action={<Wallet size={22}/>}/>}
+  return <div className="personal-dashboard">
+    <header className="personal-header">
+      <div>
+        <p className="personal-privacy"><LockKeyhole size={14} aria-hidden="true"/>Private to your login</p>
+        <h1>Your personal cashbook.</h1>
+      </div>
+      {hasAccounts && <div className="personal-actions">
+        {user?.role === 'owner' && accounts.length > 0 && <button className="button secondary" onClick={() => setForm('withdrawal')}><ArrowLeftRight size={16}/>Owner withdrawal</button>}
+        <button className="button primary" onClick={() => setForm('expense')}><Plus size={17}/>Record personal expense</button>
+      </div>}
+    </header>
+    <section className="panel personal-panel" aria-labelledby="personal-balances-heading">
+      <header className="personal-panel-heading">
+        <h2 id="personal-balances-heading">Personal balances</h2>
+        <button className="button secondary small" onClick={() => setForm('account')}><Plus size={16}/>Add personal account</button>
+      </header>
+      {hasAccounts ? <div className="personal-balance-grid">
+        <dl className="personal-total">
+          <div>
+            <dt><Wallet size={16} aria-hidden="true"/>Total personal balance</dt>
+            <dd><Money value={personalBalance(personal)}/></dd>
+          </div>
+        </dl>
+        <dl className="personal-account-grid">
+          {personal.accounts.map(account => <div key={account.id}>
+            <dt>{account.name}</dt>
+            <dd><Money value={personalBalance(personal, account.id)}/></dd>
+          </div>)}
+        </dl>
+      </div> : <Empty title="Set up your first personal account" description="Add a wallet or bank account and enter its starting balance."/>}
     </section>
-    {hasAccounts && <>
-      <section className="panel">
-        <PanelHeading title="Monthly report" action={<label className="cashbook-field">Report month<input type="month" value={month} max={today().slice(0, 7)} onChange={e => {if (e.target.value) setMonth(e.target.value)}}/></label>}/>
-        <div className="summary-row personal-balances">
-          <div><div><small>Opening balance</small><strong><Money value={report.opening}/></strong></div></div>
-          <div><div><small>From business</small><strong><Money value={report.received}/></strong></div></div>
-          <div><div><small>Personal expenses</small><strong><Money value={report.spent}/></strong></div></div>
-          <div><div><small>Closing balance</small><strong><Money value={report.closing}/></strong></div></div>
-        </div>
-      </section>
-      {report.categories.length > 0 && <section className="panel">
-        <PanelHeading title="Spending by category"/>
-        <div className="table-scroll"><table><thead><tr><th>Category</th><th className="text-right">Total</th></tr></thead>
-          <tbody>{report.categories.map(([category, amount]) => <tr key={category}><td>{category}</td><td className="text-right"><Money value={amount}/></td></tr>)}</tbody>
-        </table></div>
-      </section>}
-      <section className="panel">
-        <PanelHeading title="Monthly entries"/>
-        {report.entries.length ? <div className="table-scroll"><table><thead><tr><th>Description</th><th>Payment account</th><th>Date</th><th className="text-right">Amount</th></tr></thead>
-          <tbody>{report.entries.map(entry => <tr key={entry.id}><td><strong>{entry.description}</strong><small className="cell-note">{entry.kind === 'withdrawal' ? <Badge>Owner withdrawal</Badge> : entry.category}</small></td>
-            <td>{personal.accounts.find(a => a.id === entry.accountId)?.name}</td><td className="nowrap">{formatDate(entry.date)}</td>
-            <td className="text-right nowrap"><Money value={entry.kind === 'expense' ? -entry.amount : entry.amount} sign/></td></tr>)}</tbody>
-        </table></div> : <Empty title="No entries for this month" description="Personal expenses and owner withdrawals will appear here."/>}
-      </section>
-    </>}
+    {hasAccounts && <section className="personal-month" aria-labelledby="personal-month-heading">
+      <div className="panel personal-panel">
+        <header className="personal-panel-heading">
+          <h2 id="personal-month-heading">Monthly report</h2>
+          <label className="cashbook-field">Report month<input type="month" value={month} max={today().slice(0, 7)} onChange={e => {if (e.target.value) setMonth(e.target.value)}}/></label>
+        </header>
+        <dl className="personal-month-metrics">
+          <div><dt>Opening balance</dt><dd><Money value={report.opening}/></dd></div>
+          <div><dt>From business</dt><dd><Money value={report.received}/></dd></div>
+          <div><dt>Personal expenses</dt><dd><Money value={report.spent}/></dd></div>
+          <div className="personal-closing"><dt>Closing balance</dt><dd><Money value={report.closing}/></dd></div>
+        </dl>
+      </div>
+      <div className={'personal-activity' + (report.categories.length > 0 ? ' has-categories' : '')}>
+        <section className="panel personal-panel" aria-labelledby="personal-entries-heading">
+          <header className="personal-panel-heading"><h2 id="personal-entries-heading">Monthly entries</h2></header>
+          {report.entries.length ? <ul className="personal-entries" role="list">
+            {report.entries.map(entry => <li key={entry.id}>
+              <div className="personal-entry-label">
+                <strong>{entry.description}</strong>
+                {entry.kind === 'expense' && <small>{entry.category}</small>}
+              </div>
+              <div className="personal-entry-context">
+                <span>{personal.accounts.find(account => account.id === entry.accountId)?.name}</span>
+                <time dateTime={entry.date}>{formatDate(entry.date)}</time>
+              </div>
+              <div className={'personal-entry-amount' + (entry.kind === 'withdrawal' ? ' personal-entry-inflow' : '')}>
+                <Money value={entry.kind === 'expense' ? -entry.amount : entry.amount} sign/>
+              </div>
+            </li>)}
+          </ul> : <Empty title="No entries for this month" description="Personal expenses and owner withdrawals will appear here."/>}
+        </section>
+        {report.categories.length > 0 && <section className="panel personal-panel" aria-labelledby="personal-categories-heading">
+          <header className="personal-panel-heading"><h2 id="personal-categories-heading">Spending by category</h2></header>
+          <dl className="personal-categories">
+            {report.categories.map(([category, amount]) => <div key={category}><dt>{category}</dt><dd><Money value={amount}/></dd></div>)}
+          </dl>
+        </section>}
+      </div>
+    </section>}
     {form && <PersonalEntryForm key={form} kind={form} onClose={() => setForm(null)} onDate={date => setMonth(date.slice(0, 7))}/>}
-  </>
+  </div>
 }
 
 function PersonalEntryForm({kind, onClose, onDate}: {kind: Form; onClose: () => void; onDate: (date: string) => void}) {
