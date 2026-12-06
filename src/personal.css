@@ -1,0 +1,109 @@
+.personal-dashboard {
+  container-type: inline-size;
+  display: grid;
+  gap: 20px;
+}
+
+.personal-header, .personal-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.personal-header { align-items: end; padding-block: 0 6px; }
+.personal-header h1 { font-size: clamp(27px, 4cqi, 39px); line-height: 1.23; }
+.personal-privacy {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  color: #526581;
+  font-size: 13px;
+}
+.personal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.personal-panel { min-width: 0; padding: clamp(16px, 2.25cqi, 24px); }
+.personal-panel-heading { margin-bottom: 16px; }
+.personal-panel-heading h2 { color: #253650; font-size: 18px; }
+.personal-panel .empty-state { padding: 19px 8px 15px; }
+
+.personal-balance-grid {
+  display: grid;
+  grid-template-columns: minmax(215px, 1fr) minmax(0, 2.8fr);
+  gap: 12px;
+}
+.personal-account-grid, .personal-month-metrics {
+  display: grid;
+  gap: 10px;
+}
+.personal-account-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+  grid-auto-rows: 1fr;
+}
+.personal-total, .personal-account-grid > div, .personal-month-metrics > div {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #e0e7f2;
+  border-radius: 9px;
+  background: #f8faff;
+}
+.personal-total {
+  display: grid;
+  align-content: center;
+  padding: 18px;
+  border-color: #4036ac;
+  background: linear-gradient(125deg, #342c91, #4c44cf);
+  color: #fff;
+}
+.personal-balance-grid dt, .personal-month-metrics dt { color: #526581; font-size: 13px; }
+.personal-total dt { display: flex; align-items: center; gap: 8px; color: #eeedff; }
+.personal-dashboard dd { margin: 0; }
+.personal-balance-grid dd, .personal-month-metrics dd { margin-top: 4px; line-height: 1.24; }
+.personal-dashboard .money { color: inherit; font-weight: 600; white-space: normal; }
+.personal-dashboard :is(dt, dd, li) { overflow-wrap: anywhere; }
+.personal-balance-grid .money, .personal-month-metrics .money { font-size: 20px; }
+.personal-total .money { font-size: clamp(25px, 3.25cqi, 36px); }
+.personal-dashboard .money .currency { color: inherit; }
+
+.personal-month { display: grid; gap: 16px; }
+.personal-month-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.personal-month-metrics .personal-closing { background: #efeeff; border-color: #dddafa; color: #3c3597; }
+.personal-month-metrics .personal-closing dt { color: #49429c; }
+.personal-activity { display: grid; gap: 16px; align-items: start; }
+.personal-activity.has-categories { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.personal-activity .personal-panel-heading { margin-bottom: 8px; }
+.personal-entries { margin: 0; padding: 0; list-style: none; }
+.personal-entries > li, .personal-categories > div {
+  display: grid;
+  align-items: start;
+  gap: 2px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #e7ecf5;
+}
+.personal-entries > li { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) fit-content(40%); }
+.personal-categories > div { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
+.personal-entries > li:last-child, .personal-categories > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.personal-entry-label, .personal-entry-context { display: grid; gap: 2px; font-size: 13px; color: #526581; }
+.personal-entry-label strong, .personal-categories dt { color: #263751; font-size: 14px; }
+.personal-entry-label strong { font-weight: 500; }
+.personal-entry-label small, .personal-entry-context time { font-size: 12px; }
+.personal-entry-amount, .personal-categories dd { text-align: end; }
+.personal-entry-inflow { color: #08705c; }
+
+@container (max-width: 690px) {
+  .personal-balance-grid, .personal-activity.has-categories { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 480px) {
+  .personal-account-grid, .personal-month-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .personal-actions { width: 100%; }
+  .personal-actions .button { flex: auto; white-space: normal; }
+  .personal-entries > li { grid-template-columns: minmax(0, 1fr) fit-content(42%); }
+  .personal-entry-context { grid-row: 2; }
+  .personal-entry-amount { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+@media (max-width: 540px) {
+  .main-shell:has(.personal-dashboard) .cafe-top-date { display: none; }
+}

@@ -146,15 +146,7 @@ th{background:#f4f7fb;color:#74839b;border-color:#e3e9f3;font-size:12px;letter-s
   font: inherit;
 }
 
-.personal-balances {
-  padding: 0 20px 16px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
-}
-
-.personal-balances > div { min-width: 0; }
 .business-summary.summary-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
-.personal-balances small { overflow-wrap: anywhere; }
 .attendance-notification { padding: 0 20px 20px; }
 .attendance-notification-heading {
   display: flex;
