@@ -93,7 +93,7 @@ export function weerasiriReport(
       : movement.sellingMinor !== null ? 'dispatch' : sourcePrice !== null ? 'outlet' : null
     const row: DispatchSummary = {
       dispatch: movement, sent: movement.quantity, returned: 0, sold: 0, available: movement.quantity,
-      unitPurchase: confirmedCost, purchase: confirmedCost === null ? null : confirmedCost * movement.quantity,
+      unitPurchase: confirmedCost, purchase: null,
       pendingCreditIds: [], unitSale, priceSource,
       expected: null, actual: 0, received: 0, salesTracked, paymentsComplete: salesTracked, bills: [],
     }
@@ -104,14 +104,13 @@ export function weerasiriReport(
   }
   for (const movement of movements) {
     if (movement.kind !== 'supplier_return') continue
-    const credit = confirmations.get(movement.id)
+    const creditPending = !confirmations.has(movement.id)
     let assigned = 0
     for (const row of rowsByDay.get(groupKey(movement.day, movement.productId)) ?? []) {
       const quantity = Math.min(movement.quantity - assigned, row.sent - row.returned)
       if (quantity === 0) continue
       row.returned += quantity
-      if (credit === undefined) row.pendingCreditIds.push(movement.id)
-      else if (row.purchase !== null) row.purchase -= allocation(credit, assigned, assigned + quantity, movement.quantity)
+      if (creditPending) row.pendingCreditIds.push(movement.id)
       assigned += quantity
     }
     unmatchedReturns += movement.quantity - assigned
@@ -139,6 +138,7 @@ export function weerasiriReport(
   }
   for (const row of rows) {
     row.sold = row.sent - row.returned
+    row.purchase = row.unitPurchase === null ? null : row.sold * row.unitPurchase
     row.available = Math.max(0, row.sold - (manualStock.get(row.dispatch.id) ?? 0))
     row.expected = row.unitSale === null ? null : row.sold * row.unitSale
     const mapping = mappingByProduct.get(row.dispatch.productId)
