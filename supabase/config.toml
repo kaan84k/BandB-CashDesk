@@ -6,3 +6,6 @@ verify_jwt = false
 [functions.invite-staff]
 # The handler verifies the caller using Auth getUser and owner-checked SQL.
 verify_jwt = false
+
+[functions.weerasiri-feed]
+verify_jwt = false

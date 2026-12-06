@@ -34,7 +34,7 @@ CLI 3 commands used by the workflow:
 ```sh
 supabase link --project-ref "$SUPABASE_PROJECT_REF" --yes
 supabase db push --remote --yes
-supabase functions deploy cheque-reminders invite-staff --remote="$SUPABASE_PROJECT_REF" --use-api --yes
+supabase functions deploy cheque-reminders invite-staff weerasiri-feed --remote="$SUPABASE_PROJECT_REF" --use-api --yes
 ```
 
 The app's anonymous `cashdesk_health` probe discloses only `app` and `schemaVersion`. Version 9 is required. A missing/stale schema produces a setup message before login, rather than creating a local demo.
@@ -122,3 +122,15 @@ See [Employees, attendance and salary](../README.md#employees-attendance-and-sal
 An owner opens Team & access, selects the remove icon for another member, and confirms **Remove access**. This revokes business permissions immediately at the database, clears branch access, removes their known email addresses from daily reminder recipients, and cancels pending invitations for that member or created by them. The existing login remains valid, with an access-removed screen on the next app refresh (focus or at most 30 seconds). Records, cheque events and audit history keep their original actor references. Removed members cannot create a second workspace to bypass removal.
 
 Self-removal and removal of the final active owner are rejected. Owners may send a fresh invitation to restore a removed member to the same business as staff, with only the newly selected location access. Existing membership history is not reassigned to another company. Migration 6 changes no existing user’s access until an owner explicitly removes them.
+
+## Weerasiri pilot
+
+Apply the CashDesk migration and deploy the `weerasiri-feed` Edge Function. Apply the matching dispatch-feed migration to the production Outlet Management System PostgreSQL project. It captures live receipts, returns and corrections, and queues the existing BnB movement history. Verified historical selling prices are unavailable in the existing dispatch records.
+
+Bind the report to the confirmed CashDesk branch in `cashdesk_weerasiri_feeds`. For the Outlet source, store the SHA-256 hash of a separate random 32-byte token. Add a Vault secret named `cashdesk_weerasiri_outlet_feed` in the Outlet database containing a JSON object with the CashDesk function HTTPS URL and the hex token. Keep the token in Vault and rotate it at both ends together. Enable `use_outlet_cost` only when the buyer confirms that the Outlet cost is the amount charged.
+
+Add a `manual` source with the pilot's first sales date to enable **Record sale or credit**. CashDesk owners and managers record item sales against a Weerasiri dispatch, confirm customer receipts and supplier credits, and can amend an existing bill with an audit trail. Record an explicit zero if no supplier credit or customer payment is due. An unconfirmed customer payment can be left blank.
+
+For an automatic register integration, provision separate scoped credentials per register and validate product IDs, opening stock and the start date before enabling it. Reconcile the transition at the bill level to avoid importing sales that were already entered manually.
+
+Confirm the branch receives dispatches, and compare the four totals with actual credits, receipts and payments. A pilot operator can leave the report open on a second device to time the confirmed updates. To pause incoming dispatches, disable the Outlet feed and remove its Vault configuration. Its outbox retains unsent records for later replay.
