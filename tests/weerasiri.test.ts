@@ -19,7 +19,7 @@ const basic = { registerReady: false, useOutletCost: true }
 describe('Weerasiri reporting', () => {
   it('uses historical dispatch prices and separates expected sales, billed sales, and collections', () => {
     const report = weerasiriReport([supplierReturn, first], [], [
-      { movement_id: supplierReturn.id, amount_minor: 40000 },
+      { movement_id: supplierReturn.id, amount_minor: 25000 },
     ], { ...basic, sales: [sale] })
     expect(report.rows[0]).toMatchObject({
       sent: 50, returned: 5, sold: 45, available: 10, purchase: 360000, expected: 540000,
@@ -32,7 +32,7 @@ describe('Weerasiri reporting', () => {
     const report = weerasiriReport([{ ...first, sellingMinor: null }, supplierReturn], [], [], {
       ...basic, sales: [{ ...sale, paid_minor: null }],
     })
-    expect(report.rows[0]).toMatchObject({ purchase: 400000, pendingCreditIds: ['ret'], expected: null, actual: 420000, paymentsComplete: false })
+    expect(report.rows[0]).toMatchObject({ purchase: 360000, pendingCreditIds: ['ret'], expected: null, actual: 420000, paymentsComplete: false })
     expect(weerasiriReport([first], [], [], { ...basic, useOutletCost: false }).rows[0].unitPurchase).toBeNull()
   })
 

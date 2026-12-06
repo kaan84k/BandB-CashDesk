@@ -320,7 +320,7 @@ test('records a Weerasiri sale and shows its confirmed payment and dispatch cost
 })
 
 
-test('shows historical Outlet estimates and pending credits without hiding the recorded costs',async({page})=>{
+test('shows historical Outlet estimates and purchase costs based on sold units',async({page})=>{
   await backend(page,{weerasiri:true,weerasiriHistory:true})
   await login(page)
   await expect(page.locator('h1')).toContainText('Your business, today.')
@@ -328,12 +328,13 @@ test('shows historical Outlet estimates and pending credits without hiding the r
   const row=page.getByRole('row').filter({hasText:'Weerasiri Bread'})
   await expect(row.locator('.weera-units dd')).toHaveText(['50', '5', '45'])
   await expect(row).toContainText('Outlet estimate')
-  await expect(row).toContainText('Credit pending')
-  await expect(row).toContainText('4,000')
+  await expect(row).toContainText('3,600')
+  await expect(page.getByRole('region',{name:'Weerasiri totals for the selected dates'})).toContainText('3,600')
   await expect(row).toContainText('4,500')
   await expect(page.getByText('Sales receipts needed',{exact:true})).toBeVisible()
   expect(await page.locator('.weera-dispatches').evaluate(element => element.scrollWidth <= element.clientWidth + 2)).toBe(true)
   await page.getByRole('button',{name:'Weerasiri Bread'}).click()
+  await expect(page.getByText('1 return is still awaiting a credit amount.')).toBeVisible()
   await page.getByRole('link',{name:'Confirm selling price'}).click()
   await expect(page.getByRole('combobox',{name:'Amount type'})).toHaveValue('selling')
   await expect(page.getByRole('combobox',{name:'Dispatch'}).first()).toHaveValue('bread-dispatch')

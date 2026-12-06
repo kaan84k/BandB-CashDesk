@@ -38,11 +38,10 @@ function Totals({ rows }: { rows: DispatchSummary[] }) {
   const actual = sum(rows, sales)
   const received = sum(rows, payment)
   const estimated = rows.filter(row => row.priceSource === 'outlet').length
-  const credits = new Set(rows.flatMap(row => row.pendingCreditIds)).size
   const unconfirmed = rows.filter(row => row.salesTracked && !row.paymentsComplete).length
   const cards = [
     { label: 'Purchase cost', value: cost.value, notes: [
-      credits > 0 && 'Before pending credits on ' + countLabel(credits, 'return', 'returns'),
+      'Sold units × unit purchase price',
       cost.missing > 0 && countLabel(cost.missing, 'unit cost needed', 'unit costs needed'),
     ] },
     { label: 'Expected sales', value: expected.value, notes: [
@@ -161,7 +160,7 @@ function DispatchRow({ row, editableSales, expanded, toggle }: {
       </dl></td>
       <ValueCell label="Unit purchase price" value={row.unitPurchase} missing="Unit cost needed"/>
       <ValueCell label="Selling price" value={row.unitSale} note={row.priceSource === 'outlet' ? 'Outlet estimate' : undefined} missing="Selling price needed"/>
-      <ValueCell label="Purchase cost" value={row.purchase} note={creditId ? 'Credit pending' : undefined} missing="Unit cost needed"/>
+      <ValueCell label="Purchase cost" value={row.purchase} missing="Unit cost needed"/>
       <ValueCell label="Expected sales" value={row.expected} missing="Selling price needed"/>
       <ValueCell label="Actual sales" value={sales(row)} missing="Sale needed"/>
       <ValueCell label="Money received" value={payment(row)} note={row.received > 0 && !row.paymentsComplete ? 'Partly confirmed' : undefined}
@@ -169,7 +168,7 @@ function DispatchRow({ row, editableSales, expanded, toggle }: {
     </tr>
     {expanded && <tr className="weera-detail" role="row" id={detailId}><td colSpan={8} role="cell">
       {row.priceSource === 'outlet' && <p>The selling price and expected sales use the Outlet System’s closing price for {formatDate(row.dispatch.day)}.</p>}
-      {creditId && <p>Purchase cost includes confirmed credits. {countLabel(row.pendingCreditIds.length, 'return is', 'returns are')} still awaiting a credit amount.</p>}
+      {creditId && <p>{countLabel(row.pendingCreditIds.length, 'return is', 'returns are')} still awaiting a credit amount.</p>}
       {row.bills.length ? <ul>{row.bills.map((bill, index) => <li key={index}>
         Bill {bill.reference} · {saleDate.format(Date.parse(bill.at))} · {number.format(bill.units)} units · <Money value={bill.actual}/> in sales
         {bill.received !== null ? <> · <Money value={bill.received}/> received</> : ' · payment needs confirmation'}
