@@ -463,3 +463,58 @@ describe('private cashbooks and itemized supplier purchases',()=>{
     expect(s.transactions).toHaveLength(0)
   })
 })
+
+describe('Weerasiri feed and branch controls', () => {
+  const dispatch = {
+    kind: 'dispatch', id: 'dispatch', revision: 1, day: '2025-01-02', at: '2025-01-02T04:00:00Z',
+    productId: '4', product: 'Bread', quantity: 5, quotedPurchaseMinor: 8000, sellingMinor: 12000,
+  }
+  const token = 'c'.repeat(64)
+  async function publish(events: object[]) {
+    await db.exec('reset role;set role service_role')
+    await db.query('select public.cashdesk_accept_weerasiri_feed($1,$2::jsonb)', [token, JSON.stringify(events)])
+  }
+  async function seedFeed() {
+    await db.exec('reset role')
+    await db.query(`insert into public.cashdesk_weerasiri_feeds(branch_id,source,label,token_hash,use_outlet_cost)
+      values ($1,'outlet','Outlet',sha256(convert_to($2,'UTF8')),true)`, [BR, token])
+    await db.query(`insert into public.cashdesk_weerasiri_feeds(branch_id,source,label,tracking_from)
+      values ($1,'manual','CashDesk','2025-01-02')`, [BR])
+    await publish([dispatch])
+  }
+
+  it('deduplicates retries, replaces corrected events, and isolates branches and feed credentials', async () => {
+    await seedFeed()
+    await publish([dispatch])
+    await publish([{ ...dispatch, revision: 2, quantity: 6 }])
+    await publish([dispatch])
+    await login(MANAGER)
+    const current = await db.query<{event: object}>('select event from public.cashdesk_weerasiri_events')
+    expect(current.rows.map(row => row.event)).toEqual([{ ...dispatch, revision: 2, quantity: 6 }])
+    await expect(db.query('select token_hash from public.cashdesk_weerasiri_feeds')).rejects.toThrow('permission denied')
+    await expect(db.query("select public.cashdesk_accept_weerasiri_feed('test','[]')")).rejects.toThrow('permission denied')
+    await login(STAFF)
+    expect((await db.query('select event from public.cashdesk_weerasiri_events')).rows).toEqual([])
+    await login(OUTSIDER)
+    expect((await db.query('select event from public.cashdesk_weerasiri_events')).rows).toEqual([])
+  })
+
+  it('records sale amendments without double counting and guards the quantity after supplier returns', async () => {
+    await seedFeed()
+    await publish([{ ...dispatch, id: 'returned', kind: 'supplier_return', quantity: 2 }])
+    await login(MANAGER)
+    const sale = crypto.randomUUID()
+    const insert = (revision: number, quantity: number, paid: number, saleId = sale, dispatchId = dispatch.id) =>
+      db.query(`insert into public.cashdesk_weerasiri_sales(branch_id,sale_id,revision,dispatch_id,reference,
+        sold_at,quantity,returned_units,restocked_units,net_sales_minor,paid_minor)
+        values ($1,$2,$3,$4,'Receipt 1','2025-01-03T04:00:00Z',$5,0,0,36000,$6)`, [BR, saleId, revision, dispatchId, quantity, paid])
+    await expect(insert(1, 4, 0)).rejects.toThrow('exceeds the units dispatched')
+    await insert(1, 3, 0)
+    await insert(2, 3, 36000)
+    await expect(insert(2, 3, 36000)).rejects.toThrow('Refresh it before saving')
+    const result = await db.query('select revision,paid_minor,recorded_by from public.cashdesk_weerasiri_sales order by change_no')
+    expect(result.rows).toEqual([{ revision: 1, paid_minor: 0, recorded_by: MANAGER }, { revision: 2, paid_minor: 36000, recorded_by: MANAGER }])
+    await login(STAFF)
+    await expect(insert(1, 1, 0, crypto.randomUUID())).rejects.toThrow()
+  })
+})

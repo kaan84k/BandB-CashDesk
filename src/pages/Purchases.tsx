@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { useScope } from '../lib/store'
 import { formatDate } from '../lib/domain'
@@ -14,7 +15,7 @@ export default function Purchases({onAdd}: PageActions) {
   const ordered = [...purchases].sort((a, b) => b.date.localeCompare(a.date))
   return <>
     <PageHeading eyebrow="BUSINESS CASHBOOK" title="Supplier purchases." description="Review items, totals, and payments for each purchase."
-      action={<button className="button primary" onClick={() => onAdd('purchase')}><Plus size={17}/>Supplier purchase</button>}/>
+      action={<><Link className="button secondary" to="/purchases/weerasiri">From Weerasiri</Link><button className="button primary" onClick={() => onAdd('purchase')}><Plus size={17}/>Supplier purchase</button></>}/>
     <section className="panel">
       {ordered.length ? <div className="table-scroll"><table><thead><tr><th>Supplier</th><th>Purchase date</th><th>Status</th><th className="text-right">Total</th></tr></thead>
         <tbody>{ordered.map(p => <tr key={p.id}><td><button className="payee-link" onClick={() => setSelected(p.id)}>{p.supplier}</button><small className="cell-note">{p.items.length} {p.items.length === 1 ? 'item' : 'items'}</small></td>
