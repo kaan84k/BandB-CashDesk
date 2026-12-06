@@ -125,11 +125,11 @@ Self-removal and removal of the final active owner are rejected. Owners may send
 
 ## Weerasiri pilot
 
-Apply the CashDesk migration and deploy the `weerasiri-feed` Edge Function. Apply the matching dispatch-feed migration to the production Outlet Management System PostgreSQL project. It captures live receipts, returns and corrections, and queues the existing BnB movement history. Verified historical selling prices are unavailable in the existing dispatch records.
+Apply the CashDesk migration and deploy the `weerasiri-feed` Edge Function. Apply the matching dispatch-feed migration to the production Outlet Management System PostgreSQL project. It captures live receipts, returns and corrections, and queues the existing BnB movement history. The price feed adds matching Outlet close prices as estimates. Enter confirmed historical BandB selling prices on the CashDesk entry page.
 
 Bind the report to the confirmed CashDesk branch in `cashdesk_weerasiri_feeds`. For the Outlet source, store the SHA-256 hash of a separate random 32-byte token. Add a Vault secret named `cashdesk_weerasiri_outlet_feed` in the Outlet database containing a JSON object with the CashDesk function HTTPS URL and the hex token. Keep the token in Vault and rotate it at both ends together. Enable `use_outlet_cost` only when the buyer confirms that the Outlet cost is the amount charged.
 
-Add a `manual` source with the pilot's first sales date to enable **Record sale or credit**. CashDesk owners and managers record item sales against a Weerasiri dispatch, confirm customer receipts and supplier credits, and can amend an existing bill with an audit trail. Record an explicit zero if no supplier credit or customer payment is due. An unconfirmed customer payment can be left blank.
+Add a `manual` source with the pilot's first sales date to enable **Record sale or credit**. CashDesk owners and managers record item sales against a Weerasiri dispatch, confirm customer receipts and supplier credits, and can amend an existing bill with an audit trail. Purchase costs include confirmed credits and are flagged while credits are pending. Enter an explicit zero if no supplier credit or customer payment is due. An unconfirmed customer payment can be left blank.
 
 For an automatic register integration, provision separate scoped credentials per register and validate product IDs, opening stock and the start date before enabling it. Reconcile the transition at the bill level to avoid importing sales that were already entered manually.
 

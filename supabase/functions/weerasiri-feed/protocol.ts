@@ -44,5 +44,10 @@ export const eventSchema = z.discriminatedUnion('kind', [
   if (invalid) ctx.addIssue({ code: 'custom', message: 'Invalid bill totals or line adjustments.' })
 })
 
-export const batchSchema = z.object({ events: z.array(eventSchema).max(100) })
+const outletPriceSchema = z.object({
+  kind: z.literal('outlet_price'), ...identity, day,
+  productId: z.string().regex(/^[0-9]{1,20}$/), amountMinor: unit.nullable(),
+})
+
+export const batchSchema = z.object({ events: z.array(z.union([eventSchema, outletPriceSchema])).max(100) })
 export type FeedEvent = z.infer<typeof eventSchema>
