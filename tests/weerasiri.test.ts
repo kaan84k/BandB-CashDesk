@@ -22,9 +22,10 @@ describe('Weerasiri reporting', () => {
       { movement_id: supplierReturn.id, amount_minor: 40000 },
     ], { ...basic, sales: [sale] })
     expect(report.rows[0]).toMatchObject({
-      sent: 50, returned: 5, sold: 35, available: 10, purchase: 360000, expected: 540000,
+      sent: 50, returned: 5, sold: 45, available: 10, purchase: 360000, expected: 540000,
       actual: 420000, received: 400000, salesTracked: true, paymentsComplete: true,
     })
+    expect(report.rows[0].bills[0].units).toBe(35)
   })
 
   it('does not use current catalog prices to fill historical gaps or count unconfirmed payments', () => {
@@ -40,7 +41,7 @@ describe('Weerasiri reporting', () => {
     const reference = { kind: 'outlet_close' as const, source_key: 'price-4', product_id: '4',
       price_day: first.day, amount_minor: 10000 }
     expect(weerasiriReport([dispatch, supplierReturn], [], [], { ...basic, prices: [reference] }).rows[0])
-      .toMatchObject({ unitSale: 10000, priceSource: 'outlet', expected: 450000, salesTracked: false, paymentsComplete: false })
+      .toMatchObject({ unitSale: 10000, priceSource: 'outlet', sold: 45, expected: 450000, salesTracked: false, paymentsComplete: false })
     expect(weerasiriReport([dispatch], [], [], { ...basic, prices: [{ ...reference, price_day: '2026-12-02' }] }).rows[0].unitSale)
       .toBeNull()
     expect(weerasiriReport([first], [], [], { ...basic, prices: [reference] }).rows[0])
@@ -64,7 +65,8 @@ describe('Weerasiri reporting', () => {
     const report = weerasiriReport(events, [{
       sku: 'bread', outlet_product_id: '4', track_from: first.day, opening_other_units: 0,
     }], [], { registerReady: true, useOutletCost: true })
-    expect(report.rows[0]).toMatchObject({ sold: 2, available: 1, actual: 24000, received: 20000 })
+    expect(report.rows[0]).toMatchObject({ sold: 3, available: 1, actual: 24000, received: 20000 })
+    expect(report.rows[0].bills[0].units).toBe(2)
     expect(report.unmatchedSold).toBe(0)
   })
 })

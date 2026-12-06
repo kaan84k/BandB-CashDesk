@@ -126,7 +126,6 @@ export function weerasiriReport(
     if (!row) continue
     if (!row.salesTracked) { row.salesTracked = true; row.paymentsComplete = true }
     const units = sale.quantity - sale.returned_units
-    row.sold += units
     row.actual += sale.net_sales_minor
     row.received += sale.paid_minor ?? 0
     if (sale.paid_minor === null) row.paymentsComplete = false
@@ -139,9 +138,9 @@ export function weerasiriReport(
       lot: { dispatch: null, remaining: mapping.opening_other_units } })
   }
   for (const row of rows) {
-    const kept = row.sent - row.returned
-    row.available = Math.max(0, kept - (manualStock.get(row.dispatch.id) ?? 0))
-    row.expected = row.unitSale === null ? null : kept * row.unitSale
+    row.sold = row.sent - row.returned
+    row.available = Math.max(0, row.sold - (manualStock.get(row.dispatch.id) ?? 0))
+    row.expected = row.unitSale === null ? null : row.sold * row.unitSale
     const mapping = mappingByProduct.get(row.dispatch.productId)
     if (mapping && row.dispatch.day >= mapping.track_from) {
       timeline.push({ type: 'stock', at: Math.max(Date.parse(row.dispatch.at), Date.parse(row.dispatch.day + 'T00:00:00+05:30')),
@@ -258,7 +257,6 @@ export function weerasiriReport(
         const row = portion.lot?.dispatch
         if (!row) continue
         const units = portion.quantity - portion.refunded
-        row.sold += units
         row.actual += portion.actual
         row.received += received ?? 0
         if (received === null) row.paymentsComplete = false

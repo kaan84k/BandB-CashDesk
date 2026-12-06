@@ -326,6 +326,7 @@ test('shows historical Outlet estimates and pending credits without hiding the r
   await expect(page.locator('h1')).toContainText('Your business, today.')
   await page.goto('/purchases/weerasiri')
   const row=page.getByRole('row').filter({hasText:'Weerasiri Bread'})
+  await expect(row.locator('.weera-units dd')).toHaveText(['50', '5', '45'])
   await expect(row).toContainText('Outlet estimate')
   await expect(row).toContainText('Credit pending')
   await expect(row).toContainText('4,000')
