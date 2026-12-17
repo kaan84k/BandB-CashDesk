@@ -9,6 +9,7 @@ React / TypeScript
        └─ cashdesk_mutate (request receipt + atomic command + audit)
             ├─ cash_days: opening/expected/closing cash counts
             ├─ bank_transfers: money moved between cash, bank and safe
+            ├─ supplier_purchases: delivery lines, optional reference and due date
             ├─ transactions: actual movements and explicit count differences
             └─ cheques: commitments, with one movement at clearance
 
@@ -16,7 +17,9 @@ Supabase Cron → protected reminder function → Resend
 Vercel Static Assets → application + health.json + versioned service worker
 ```
 
-The UI has Today, Cashbook, Bank & safe, Cheques, Reminders, Reports, and Settings. There are no bakery production, supplier-credit, inventory, or multi-branch screens. Legacy database entities remain to preserve prior records and foreign keys.
+Supplier purchases store billed quantities in `quantity` and bonus units in `freeQuantity`. A missing bonus quantity on a historical line means zero. The invoice sums billed quantities times prices, rounded per line to cents. Delivery cost per unit divides the rounded line amount by all received units of that product. This figure applies only to that delivery.
+
+Each installment creates one expense with `transactions.purchase_id`. The final payment also sets the original `supplier_purchases.transaction_id` and `paid_date` fields. The mutation locks the purchase before subtracting prior payments and checking the requested amount. Unpaid and entirely free deliveries create no expense. Staff can include a payment with a new purchase. Only owners and managers can review history and make subsequent payments.
 
 Frontend amounts are integer minor units; PostgreSQL uses `NUMERIC(15,2)`. Account balances always come from their opening balance plus actual movements. A transfer records one expense leg and one income leg but is excluded from operating income/expenses. Daily reports distinguish opening cash, receipts, payments, bank/safe transfers, expected closing, actual closing, and variance.
 

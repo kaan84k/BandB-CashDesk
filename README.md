@@ -11,13 +11,13 @@ A simple cashbook for independent businesses. Track daily cash, bank deposits, m
 5. **Close day:** count your closing cash. Any difference from the expected amount is recorded separately, with your note.
 6. **Reports:** view and export opening/closing cash, cash flow, bank/safe transfers, and cheques as PDF or Excel. PDFs use landscape A4 grids, embedded Poppins, aligned decimal amounts, repeated column headings and page numbers.
 
-There are no bakery production, stock, multi-branch, or supplier-credit screens.
+Delivery quantities are recorded per purchase. Cashflow does not maintain a stock-on-hand balance or a product cost catalog.
 
 ## Owner and supplier entry logins
 
 Owners use the full cashbook, balances, reminders, reports, backups and team settings. Invite a teammate from **Team & access** using their own email. They accept the invitation to join the **same business** with Supplier entry access. New users set a password through Supabase Auth’s invitation email; existing users sign in to accept. Invitations expire after 7 days and can be revoked. Owners can remove a teammate from **Team & access** after confirmation. Access is revoked in the database, existing entries and audit history are retained, and the person disappears from the active team. Owners cannot remove themselves or leave the business without an active owner. A fresh invitation restores access to the same business as Supplier entry staff; removing access does not delete the person’s login.
 
-Staff with **Supplier entry** access can record new paid or unpaid purchases with item quantities and prices. A paid purchase posts a linked expense automatically. Database permissions reserve purchase history, later payments and the rest of the cashbook for owners and managers. Only owners manage invitations and team roles.
+Staff with **Supplier entry** access can record new paid, partially paid, unpaid and free deliveries. Each payment posts a linked expense automatically. Database permissions reserve purchase history, later payments and the rest of the cashbook for owners and managers. Only owners manage invitations and team roles.
 
 ## Employees, attendance and salary
 
@@ -37,7 +37,12 @@ Use the **Business / Personal** switch to open your private cashbook. Owners and
 
 Open **Reminders** to see active employees with unmarked attendance and select a status for each employee. Choose an earlier date to fill gaps from each employee’s joining date. Approved salary months remain locked.
 
-Open **Supplier purchases** or select **Supplier purchase** from Today or Cashbook to enter item quantities and prices. A paid purchase creates one linked business expense. An unpaid purchase stays available for review and can be marked paid later.
+Open **Supplier purchases** or select **Supplier purchase** from Today or Cashbook. Owners and managers can register a supplier and sales rep under **Suppliers**. Staff can still enter a name directly. Cashflow links a unique matching registered name for the location without sharing the supplier list with staff.
+
+1. Enter the invoice or delivery reference. Use the same purchase for every payment. Cashflow checks references for duplicates per supplier and location.
+2. Enter one line per product. If you buy 10 bottles at LKR 120 and get 2 more free, enter 10 billed and 2 free. The **Deliveries** log shows 12 received, LKR 1,200 billed and an effective cost of LKR 100 per bottle. Record a different free product on its own line with zero billed units. A completely free delivery requires a reference and creates no expense.
+3. Choose **Paid**, **Partially paid** or **Unpaid**. For credit purchases you can enter a due date. Paying LKR 500 on that LKR 1,200 invoice leaves LKR 700 outstanding.
+4. In **Invoices**, select the supplier on the invoice to see past payments or record another installment. Only amounts paid appear in the cashbook. Cash drawer payments require an open cash day. Avoid recording the same payment again as a separate expense.
 
 ## Important money rules
 
@@ -73,7 +78,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY
 
 Vercel builds require a configured Supabase connection. An intentional hosted demo requires `VITE_CASHDESK_DEMO=true`; a production build no longer silently falls back to browser-only records.
 
-Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 9** restricts staff logins to supplier purchase entry. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
+Apply the migrations in `supabase/migrations` through the native Supabase GitHub integration or the supplied deployment workflow. **Schema version 10** adds free deliveries and installment payments while retaining the staff entry restrictions. The app checks this before opening a connected cashbook. Do not reapply scripts already recorded in migration history.
 
 For a new cafe, sign up or create an Auth user, verify the email, sign in, and complete the short cafe setup. Enter starting bank/safe balances; count your cash drawer when opening the first day. Owners invite teammates from **Team & access**. No sample transactions are uploaded to a connected business.
 

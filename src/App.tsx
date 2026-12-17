@@ -44,7 +44,7 @@ export default function App(){
   const chequeCount=reminders({...data,cheques:data.cheques.filter(c=>c.branchId===data.branches[0].id)},currentDay).length
   const attendanceCount=user.role==='owner'?attendanceReminder(data.employment,currentDay).unmarked.length:0
   const count=chequeCount+attendanceCount
-  const activePurchase=data.purchases.find(p=>p.transactionId===transaction?.id)
+  const activePurchase=data.purchases.find(p=>p.id===transaction?.purchaseId||p.transactionId===transaction?.id)
   const actions={onAdd:setForm,onCheque:setCheque,onTransaction:setTransaction,onTransfer:(destination?:'bank'|'safe')=>setTransfer({destination}),onDay:(mode:'open'|'close',day?:CashDay)=>setCashDay({mode,day})}
   const detailTransfer=data.transfers.find(t=>t.id===transaction?.transferId)
   return <div className="app-shell cafe-shell">
@@ -60,12 +60,12 @@ export default function App(){
     {transfer&&<TransferForm destination={transfer.destination} onClose={()=>setTransfer(null)}/>}
     {cashDay&&<CashDayForm mode={cashDay.mode} day={cashDay.day} onClose={()=>setCashDay(null)}/>}
     {cheque&&<ChequeStatusForm key={cheque.id} cheque={data.cheques.find(c=>c.id===cheque.id)??cheque} onClose={()=>setCheque(null)}/>}
-    {transaction&&<Modal open title={activePurchase?'Supplier purchase':transaction.ownerWithdrawal?'Owner withdrawal':detailTransfer?'Money transfer':transaction.cashDayId?'Cash count':'Cashbook entry'} description={transaction.description} onClose={()=>setTransaction(null)}><div className="entry-form"><div className="cheque-summary"><h2><Money value={transaction.amount}/></h2><Badge>{activePurchase?'Paid':transaction.ownerWithdrawal?'Owner withdrawal':detailTransfer?'Transfer':transaction.cashDayId?'Cash count':transaction.type}</Badge></div><div className="detail-grid"><div><small>Date</small><strong>{formatDate(transaction.date,{day:'numeric',month:'long',year:'numeric'})}</strong></div><div><small>{detailTransfer?'From':'Account'}</small><strong>{data.accounts.find(a=>a.id===transaction.accountId)?.name}</strong></div>{detailTransfer&&<div><small>To</small><strong>{data.accounts.find(a=>a.id===detailTransfer.toAccountId)?.name}</strong></div>}</div>{activePurchase&&<PurchaseItems purchase={activePurchase}/>}<p className="form-note">{transaction.ownerWithdrawal?'This withdrawal reduces the business balance and is excluded from operating expenses.':detailTransfer?'Moving money does not count as sales or expenses.':'Saved entries stay in your cashbook. Record a correction as a new entry with a note.'}</p><button className="button secondary" onClick={()=>setTransaction(null)}>Close</button></div></Modal>}
+    {transaction&&<Modal open title={activePurchase?'Supplier purchase':transaction.ownerWithdrawal?'Owner withdrawal':detailTransfer?'Money transfer':transaction.cashDayId?'Cash count':'Cashbook entry'} description={transaction.description} onClose={()=>setTransaction(null)}><div className="entry-form"><div className="cheque-summary"><h2><Money value={transaction.amount}/></h2><Badge>{activePurchase?(activePurchase.paidDate?'Paid':'Partial'):transaction.ownerWithdrawal?'Owner withdrawal':detailTransfer?'Transfer':transaction.cashDayId?'Cash count':transaction.type}</Badge></div><div className="detail-grid"><div><small>Date</small><strong>{formatDate(transaction.date,{day:'numeric',month:'long',year:'numeric'})}</strong></div><div><small>{detailTransfer?'From':'Account'}</small><strong>{data.accounts.find(a=>a.id===transaction.accountId)?.name}</strong></div>{detailTransfer&&<div><small>To</small><strong>{data.accounts.find(a=>a.id===detailTransfer.toAccountId)?.name}</strong></div>}</div>{transaction.paymentNote&&<p className="form-note">{transaction.paymentNote}</p>}{activePurchase&&<PurchaseItems purchase={activePurchase}/>}<p className="form-note">{transaction.ownerWithdrawal?'This withdrawal reduces the business balance and is excluded from operating expenses.':detailTransfer?'Moving money does not count as sales or expenses.':'Saved entries stay in your cashbook. Record a correction as a new entry with a note.'}</p><button className="button secondary" onClick={()=>setTransaction(null)}>Close</button></div></Modal>}
     {notice&&<div className="toast" role="status"><Check size={17}/>{notice}<button aria-label="Dismiss notification" onClick={()=>notify('')}><X size={15}/></button></div>}
   </div>
 }
 
 function BusinessPurchaseForm({onClose}:{onClose:()=>void}) {
-  const {accounts}=useScope()
-  return <SupplierPurchaseForm accounts={accounts} onClose={onClose}/>
+  const {accounts,suppliers}=useScope()
+  return <SupplierPurchaseForm suppliers={suppliers} accounts={accounts} onClose={onClose}/>
 }

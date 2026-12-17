@@ -58,7 +58,7 @@ describe('connected startup and safe financial retries',()=>{
   it('exposes only the schema version to anonymous health checks',async()=>{
     await db.exec('reset role;set role anon')
     const result=await db.query<{health:unknown}>('select public.cashdesk_health() as health')
-    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:9})
+    expect(result.rows[0].health).toEqual({app:'bb-cashdesk',schemaVersion:10})
     await expect(db.query('select public.cashdesk_workspace_state()')).rejects.toThrow('permission denied')
   })
   it('reports missing branch access separately from first-run setup',async()=>{
@@ -543,5 +543,69 @@ describe('Weerasiri feed and branch controls', () => {
     expect(result.rows).toEqual([{ revision: 1, paid_minor: 0, recorded_by: MANAGER }, { revision: 2, paid_minor: 36000, recorded_by: MANAGER }])
     await login(STAFF)
     await expect(insert(1, 1, 0, crypto.randomUUID())).rejects.toThrow()
+  })
+})
+
+describe('supplier delivery and payment ledger', () => {
+  const juice = {name:'Juice',quantity:10,freeQuantity:2,unitPrice:12000}
+  const gift = {name:'Sample',quantity:0,freeQuantity:3,unitPrice:0}
+  it('keeps free products separate and never posts a free delivery to the closed drawer',async()=>{
+    const free = supplierPurchase({accountId:CASH,reference:'GIFT-1',paid:false,items:[gift]})
+    await login(STAFF)
+    await mutate('addSupplierPurchase',free)
+    await mutate('addSupplierPurchase',free)
+    await mutate('addSupplierPurchase',supplierPurchase({reference:'INV-105',items:[juice,gift],total:1}))
+    await login()
+    const data = await snapshot()
+    expect(data.purchases).toHaveLength(2)
+    expect(data.purchases.find(p=>p.id===free.id)).toMatchObject({reference:'GIFT-1',items:[gift],transactionId:null,paidDate:null})
+    expect(data.purchases.find(p=>p.reference==='INV-105')?.items).toEqual([juice,gift])
+    expect(data.transactions).toEqual([expect.objectContaining({amount:120000})])
+    await expect(mutate('paySupplierPurchase',{id:free.id,date:today(),accountId:BANK})).rejects.toThrow('Free deliveries')
+    await expect(mutate('addSupplierPurchase',{...free,id:crypto.randomUUID(),reference:' gift-1 '})).rejects.toThrow('already exists')
+  })
+  it('rejects invalid and ambiguous delivery lines',async()=>{
+    for (const item of [{...gift,freeQuantity:0},{...gift,unitPrice:1},{...juice,freeQuantity:-1},
+      {...juice,freeQuantity:0.0001},{...juice,freeQuantity:'2'},{...juice,freeQuantity:null}]) {
+      await expect(mutate('addSupplierPurchase',supplierPurchase({reference:'DEL',paid:false,items:[item]}))).rejects.toThrow()
+    }
+    await expect(mutate('addSupplierPurchase',supplierPurchase({items:[gift],paid:false}))).rejects.toThrow('reference')
+    expect((await snapshot()).purchases).toHaveLength(0)
+  })
+  it('posts only actual payments, deduplicates retries and protects the remaining invoice balance',async()=>{
+    const supplierId=crypto.randomUUID()
+    await mutate('addSupplier',{id:supplierId,branchId:BR,name:'Mill',contact:'Nimal',terms:30})
+    const invoice=supplierPurchase({supplierId,reference:'FL-104',paid:false,dueDate:addDays(today(),10),
+      items:[{name:'Flour',quantity:10,unitPrice:250000}]})
+    await mutate('addSupplierPurchase',invoice)
+    expect((await snapshot()).transactions).toHaveLength(0)
+    const payment={id:invoice.id,date:today(),accountId:BANK,amount:1000000}
+    const requestId=crypto.randomUUID()
+    await mutate('paySupplierPurchase',payment,requestId)
+    await mutate('paySupplierPurchase',payment,requestId)
+    expect((await snapshot()).purchases[0].transactionId).toBeNull()
+    await expect(mutate('paySupplierPurchase',{...payment,amount:1500001},crypto.randomUUID())).rejects.toThrow('outstanding')
+    await mutate('paySupplierPurchase',{...payment,amount:1500000},crypto.randomUUID())
+    const data=await snapshot()
+    expect(data.purchases[0]).toMatchObject({transactionId:invoice.id,dueDate:addDays(today(),10),reference:'FL-104'})
+    expect(data.transactions.map(t=>t.amount).sort()).toEqual([1000000,1500000])
+    for(const t of data.transactions){
+      expect(t).toMatchObject({purchaseId:invoice.id,supplierId})
+      expect(t.description).toContain('FL-104')
+    }
+  })
+  it('accepts an initial staff installment and charges only the remainder at settlement',async()=>{
+    const supplierId=crypto.randomUUID()
+    const vendor={id:supplierId,branchId:BR,name:'Mill',contact:'Nimal',terms:30}
+    await mutate('addSupplier',vendor)
+    await expect(mutate('addSupplier',{...vendor,id:crypto.randomUUID(),name:'mill'})).rejects.toThrow('already registered')
+    const invoice=supplierPurchase({supplier:'MILL',reference:'INV-105',paid:false,paidAmount:50000,items:[juice],paymentNote:'First installment'})
+    await login(STAFF)
+    await mutate('addSupplierPurchase',invoice)
+    await mutate('addSupplierPurchase',invoice)
+    await login(MANAGER)
+    expect((await snapshot()).transactions).toEqual([expect.objectContaining({amount:50000,supplierId,paymentNote:'First installment'})])
+    await mutate('paySupplierPurchase',{id:invoice.id,date:today(),accountId:BANK},crypto.randomUUID())
+    expect((await snapshot()).transactions.map(t=>t.amount).sort()).toEqual([50000,70000])
   })
 })

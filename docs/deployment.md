@@ -17,7 +17,7 @@ Redeploy after changing environment variables: they are compiled into the build.
 
 ## 2. Apply database migrations
 
-Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all nine migrations, through `supplier_purchase_staff_access`. Migration 9 limits the staff role to creating supplier purchases. Apply it before deploying the frontend that requires schema version 9.
+Use the existing Supabase GitHub integration if it manages your production migrations. Migrations live in `supabase/migrations` and must run in filename order. The current app requires all twelve migrations, through `20261217005149_supplier_deliveries.sql`. Apply the schema version 10 migration before deploying this frontend. It links existing purchase expenses to their original purchases without posting any new movements. Refresh open tabs before entering free stock or installment payments.
 
 If the original two migrations are already applied, apply only the pending migrations. If they were run manually, verify and repair their migration-history entries before using CLI automation. Do not rerun existing setup scripts or mark an unapplied migration as applied.
 
@@ -37,7 +37,7 @@ supabase db push --remote --yes
 supabase functions deploy cheque-reminders invite-staff weerasiri-feed --remote="$SUPABASE_PROJECT_REF" --use-api --yes
 ```
 
-The app's anonymous `cashdesk_health` probe discloses only `app` and `schemaVersion`. Version 9 is required. A missing/stale schema produces a setup message before login, rather than creating a local demo.
+The app's anonymous `cashdesk_health` probe discloses only `app` and `schemaVersion`. Version 10 is required. A missing/stale schema produces a setup message before login, rather than creating a local demo.
 
 ## 3. Set up the business owner
 
@@ -51,7 +51,7 @@ Create the owner through the app's **New business? Get started** flow or the Sup
 
 This creates a new private company and its cash drawer, bank account, and personal safe. It never attaches a user to someone else's existing company. A new login intended to join an existing cafe accepts an owner invitation from **Team & access**. Creating another business does not grant access to the original.
 
-Existing memberships and financial records remain intact. Legacy supplier/branch tables remain in the database for historical integrity, but the business UI does not expose production, supplier-credit, or multi-branch workflows.
+Existing memberships and financial records remain intact. Existing supplier records are available in Supplier purchases for owners and managers. Staff can submit deliveries without reading the supplier directory or financial history.
 
 ## Staff invitations
 

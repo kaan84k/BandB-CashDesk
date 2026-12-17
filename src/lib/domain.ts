@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { employmentSchema, emptyEmployment, hrTypes, applyEmploymentCommand, type EmploymentCommand } from './employment'
 
-import { personalCashbookSchema, personalAccountSchema, personalExpenseSchema, withdrawalSchema, purchaseSchema, purchaseInputSchema, purchasePaymentSchema, purchaseTotal, type CashbookCommand } from './cashbooks'
+import { personalCashbookSchema, personalAccountSchema, personalExpenseSchema, withdrawalSchema, purchaseSchema, purchaseInputSchema, purchasePaymentSchema, purchaseSummary, purchasePayments, purchaseTotal, type CashbookCommand } from './cashbooks'
 
 export const roles = ['owner', 'manager', 'staff'] as const
 export const chequeStatuses = ['issued', 'received', 'presented', 'cleared', 'returned', 'cancelled'] as const
@@ -12,7 +12,7 @@ const money = z.number().int().nonnegative().max(999_999_999_999)
 const positiveMoney = money.positive('Amount must be greater than zero')
 const name = z.string().trim().min(1).max(160)
 export const accountSchema = z.object({ id, branchId: id, name, type: z.enum(['bank', 'cash', 'safe', 'petty']), openingBalance: z.number().int().min(-999_999_999_999).max(999_999_999_999), bank: z.string().max(160).default('') }).refine(a=>a.type!=='bank'||a.bank.trim().length>0,{message:'Bank name is required',path:['bank']})
-export const transactionSchema = z.object({ id, branchId: id, accountId: id, type: z.enum(['income', 'expense']), amount: positiveMoney, category: name, description: name, date, supplierId: id.nullable(), chequeId: id.nullable(), method: z.enum(['cash', 'card', 'transfer', 'cheque']), transferId:id.nullish(), cashDayId:id.nullish(), countKind:z.enum(['opening','closing']).nullish(), ownerWithdrawal:z.boolean().optional() })
+export const transactionSchema = z.object({ id, branchId: id, accountId: id, type: z.enum(['income', 'expense']), amount: positiveMoney, category: name, description: name, date, supplierId: id.nullable(), chequeId: id.nullable(), method: z.enum(['cash', 'card', 'transfer', 'cheque']), transferId:id.nullish(), cashDayId:id.nullish(), countKind:z.enum(['opening','closing']).nullish(), ownerWithdrawal:z.boolean().optional(), purchaseId:id.nullish(), paymentNote:z.string().trim().max(300).nullish() })
 export const chequeSchema = z.object({ id, branchId: id, accountId: id, number: z.string().trim().regex(/^[A-Za-z0-9-]{1,30}$/, 'Use letters, numbers or hyphens'), type: z.enum(['issued', 'received']), payee: name, supplierId: id.nullable(), bank: name, amount: positiveMoney, issueDate: date, dueDate: date, status: z.enum(chequeStatuses), notes: z.string().max(1000).default('') }).refine(c => c.dueDate >= c.issueDate, { message: 'Due date must be on or after issue date', path: ['dueDate'] }).refine(c=>!['issued','received'].includes(c.status)||c.status===c.type,{message:'Status does not match cheque direction',path:['status']}).refine(c=>c.type==='issued'||c.supplierId===null,{message:'Received cheques cannot pay a supplier',path:['supplierId']})
 export const supplierSchema = z.object({ id, branchId: id, name, contact: z.string().max(160), phone: z.string().max(40), email: z.union([z.literal(''), z.email()]), terms: z.number().int().min(0).max(365) })
 export const invoiceSchema = z.object({ id, branchId: id, supplierId: id, reference: name, amount: positiveMoney, date, dueDate: date }).refine(i => i.dueDate >= i.date, {message: 'Due date must follow invoice date', path:['dueDate']})
@@ -74,7 +74,12 @@ export function parseMoney(value: string, allowZero = false) {
 }
 export function balance(account: Account, transactions: Transaction[]) { return account.openingBalance + transactions.filter(t => t.accountId === account.id).reduce((n,t) => n + (t.type === 'income' ? t.amount : -t.amount), 0) }
 export function isPending(c: Cheque) { return ['issued','received','presented'].includes(c.status) }
-export function supplierBalance(s: Supplier, data: Snapshot) { return data.invoices.filter(i => i.supplierId === s.id).reduce((n,i) => n+i.amount,0) - data.transactions.filter(t => t.supplierId === s.id && t.type === 'expense').reduce((n,t) => n+t.amount,0) }
+export function supplierBalance(s: Supplier, data: Snapshot) {
+  const invoices = data.invoices.filter(i => i.supplierId === s.id).reduce((sum,i) => sum + i.amount, 0)
+  const purchases = data.purchases.filter(p => p.supplierId === s.id).reduce((sum,p) => sum + purchaseTotal(p.items), 0)
+  const paid = data.transactions.filter(t => t.supplierId === s.id && t.type === 'expense').reduce((sum,t) => sum + t.amount, 0)
+  return invoices + purchases - paid
+}
 export function allowedStatuses(c: Cheque): ChequeStatus[] {
   if (['cleared','cancelled'].includes(c.status)) return []
   if (c.status === 'returned') return ['presented','cancelled']
@@ -137,15 +142,31 @@ export function validateSnapshot(input: unknown): Snapshot {
     const linked = transactionsById.get(entry.businessTransactionId)
     if (linked && (!linked.ownerWithdrawal || linked.amount !== entry.amount || linked.date !== entry.date)) throw new Error('Invalid linked owner withdrawal')
   }
+  const references = new Set<string>()
+  const ledger = purchasePayments(s.transactions)
+  const linkedPayments = new Set<string>()
   for (const purchase of s.purchases) {
     if (!s.accounts.some(a => a.id === purchase.accountId && a.branchId === purchase.branchId) || purchase.date > currentDay) throw new Error('Invalid purchase account or date')
-    const total = purchaseTotal(purchase.items)
+    if (purchase.supplierId && !s.suppliers.some(supplier => supplier.id === purchase.supplierId && supplier.branchId === purchase.branchId && supplier.name === purchase.supplier)) throw new Error('Invalid purchase supplier')
+    if (purchase.reference) {
+      const key = JSON.stringify([purchase.branchId, purchase.supplier.toLowerCase(), purchase.reference.toLowerCase()])
+      if (references.has(key)) throw new Error('This delivery reference already exists for this supplier')
+      references.add(key)
+    }
+    const {total, payments, due} = purchaseSummary(purchase, ledger)
+    if (due < 0 || Boolean(purchase.transactionId) !== (total > 0 && due === 0)) throw new Error('Invalid purchase balance')
+    for (const t of payments) {
+      if (linkedPayments.has(t.id) || !isOperating(t) || t.type !== 'expense' || t.chequeId ||
+          t.category !== 'Supplier purchase' || t.branchId !== purchase.branchId || t.date < purchase.date ||
+          (t.purchaseId && t.purchaseId !== purchase.id) || t.supplierId !== (purchase.supplierId ?? null)) throw new Error('Invalid linked purchase expense')
+      linkedPayments.add(t.id)
+    }
     if (!purchase.transactionId) continue
     const linked = transactionsById.get(purchase.transactionId)
-    if (!linked || linked.id !== purchase.id || !isOperating(linked) || linked.type !== 'expense' ||
-      linked.category !== 'Supplier purchase' || linked.amount !== total || linked.date !== purchase.paidDate ||
+    if (!linked || linked.id !== purchase.id || linked.date !== purchase.paidDate ||
       linked.accountId !== purchase.accountId) throw new Error('Invalid linked purchase expense')
   }
+  if (s.transactions.some(t => t.purchaseId && !linkedPayments.has(t.id))) throw new Error('Unknown purchase payment')
   return s
 }
 export function applyCommand(data: Snapshot, command: Command, actor: {id:string; role:Role; name:string}): Snapshot {
@@ -158,6 +179,7 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
     applyEmploymentCommand(next,command as EmploymentCommand,today(),actor.name,payment=>{const paid=applyCommand(next,payment,actor);Object.assign(next,paid)})
   } else if (command.type === 'addTransaction') {
     const t = transactionSchema.parse(command.payload)
+    if (t.purchaseId || t.paymentNote) throw new Error('Use the supplier purchase form')
     if (t.ownerWithdrawal) throw new Error('Use the owner withdrawal form')
     recordTransaction(next, t)
   } else if (command.type === 'addPersonalAccount') {
@@ -179,12 +201,18 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
     return validateSnapshot(next)
   } else if (command.type === 'addSupplierPurchase' || command.type === 'paySupplierPurchase') {
     if (command.type === 'addSupplierPurchase') {
-      const {paid, ...purchase} = purchaseInputSchema.parse(command.payload)
+      const {paid, paidAmount, paymentNote, ...purchase} = purchaseInputSchema.parse(command.payload)
+      // Staff can type a known supplier without downloading the supplier list.
+      if (!purchase.supplierId) {
+        const matches = next.suppliers.filter(s => s.branchId === purchase.branchId && s.name.toLowerCase() === purchase.supplier.toLowerCase())
+        if (matches.length === 1) Object.assign(purchase, {supplierId: matches[0].id, supplier: matches[0].name})
+      }
       next.purchases.unshift({...purchase, transactionId: null, paidDate: null})
-      if (paid) payPurchase(next, purchase.id, purchase.accountId, purchase.date)
+      if (paid && paidAmount !== undefined) throw new Error('Choose either full or partial payment')
+      if (paid || paidAmount !== undefined) payPurchase(next, purchase.id, purchase.accountId, purchase.date, paidAmount, paymentNote)
     } else {
       const payment = purchasePaymentSchema.parse(command.payload)
-      payPurchase(next, payment.id, payment.accountId, payment.date)
+      payPurchase(next, payment.id, payment.accountId, payment.date, payment.amount, payment.paymentNote)
     }
   } else if (command.type === 'addCheque') {
     const c = chequeSchema.parse(command.payload)
@@ -201,7 +229,13 @@ export function applyCommand(data: Snapshot, command: Command, actor: {id:string
   } else if (command.type==='transfer'||command.type==='openDay'||command.type==='closeDay') {
     applyCafeCommand(next,command)
   } else if (command.type === 'addAccount') next.accounts.push(accountSchema.parse(command.payload))
-  else if (command.type === 'addSupplier') next.suppliers.push(supplierSchema.parse(command.payload))
+  else if (command.type === 'addSupplier') {
+    const supplier = supplierSchema.parse(command.payload)
+    supplier.contact = supplier.contact.trim()
+    if (!supplier.contact || supplier.contact.length > 120 || supplier.name.length > 120) throw new Error('Enter supplier and sales rep names up to 120 characters')
+    if (next.suppliers.some(s => s.branchId === supplier.branchId && s.name.toLowerCase() === supplier.name.toLowerCase())) throw new Error('This supplier is already registered')
+    next.suppliers.push(supplier)
+  }
   else if (command.type === 'addInvoice') next.invoices.unshift(invoiceSchema.parse(command.payload))
   else if (command.type === 'removeMember') {
     if(command.payload.id===actor.id)throw new Error('You cannot remove your own access')
@@ -232,16 +266,25 @@ function recordTransaction(data: Snapshot, t: Transaction) {
   data.transactions.unshift(t)
 }
 
-function payPurchase(data: Snapshot, id: string, accountId: string, date: string) {
+function payPurchase(data: Snapshot, id: string, accountId: string, date: string, amount?: number, paymentNote?: string | null) {
   const purchase = data.purchases.find(p => p.id === id)
   if (!purchase || purchase.transactionId) throw new Error('Purchase is already paid or unavailable')
   if (date < purchase.date) throw new Error('Payment date cannot be before the purchase date')
   const account = data.accounts.find(a => a.id === accountId && a.branchId === purchase.branchId)
   if (!account) throw new Error('Choose a payment account in your business')
-  recordTransaction(data, {id, branchId: purchase.branchId, accountId, date, type: 'expense',
-    amount: purchaseTotal(purchase.items), category: 'Supplier purchase', description: purchase.supplier,
-    method: account.type === 'bank' ? 'transfer' : 'cash', supplierId: null, chequeId: null})
-  Object.assign(purchase, {accountId, paidDate: date, transactionId: id})
+  const {due} = purchaseSummary(purchase, data.transactions)
+  if (!due) throw new Error('Free deliveries do not need payment')
+  const payment = amount ?? due
+  if (payment > due) throw new Error('Payment exceeds the outstanding amount')
+  const final = payment === due
+  const description = purchase.reference
+    ? [purchase.reference, purchase.supplier, final ? 'Paid' : 'Partial'].join(' · ').slice(0, 160)
+    : purchase.supplier
+  recordTransaction(data, {id: final ? id : crypto.randomUUID(), purchaseId: id, paymentNote, branchId: purchase.branchId, accountId, date, type: 'expense',
+    amount: payment, category: 'Supplier purchase', description,
+    method: account.type === 'bank' ? 'transfer' : 'cash', supplierId: purchase.supplierId ?? null, chequeId: null})
+  purchase.accountId = accountId
+  if (final) Object.assign(purchase, {paidDate: date, transactionId: id})
 }
 
 export function isOperating(t:Transaction) { return !t.transferId && !t.cashDayId && !t.ownerWithdrawal }

@@ -215,3 +215,61 @@ th{background:#f4f7fb;color:#74839b;border-color:#e3e9f3;font-size:12px;letter-s
   gap: 12px;
   color: #4f607c;
 }
+
+.purchase-toolbar, .purchase-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.purchase-toolbar { padding: 16px 20px; }
+.purchase-toolbar .search-input { max-width: 100%; }
+.purchase-log .cell-note { white-space: nowrap; }
+.purchase-log .payee-link, .purchase-detail strong, .purchase-details p { overflow-wrap: anywhere; }
+.purchase-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.purchase-quantities { display: grid; grid-template-columns: 1fr .85fr 1.2fr; gap: 10px; }
+.purchase-quantities label, .purchase-fields label { min-width: 0; }
+.purchase-receipt { padding: 9px 10px; background: #f1f5fb; color: #4f607c; border-radius: 6px; font-size: .8125rem; }
+.purchase-receipt strong { color: #2f4665; }
+.purchase-detail { display: grid; gap: 7px; padding: 14px 0; font-size: .875rem; color: #4f607c; }
+.purchase-detail + .purchase-detail { border-top: 1px solid #dce4f0; }
+.purchase-details .form-note { margin-block: 8px; }
+@media (max-width: 540px) {
+  .purchase-toolbar { padding: 14px; }
+  .purchase-toolbar .search-input { width: 100%; }
+  .purchase-quantities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .purchase-quantities label:last-child { grid-column: 1 / -1; }
+  .purchase-fields { grid-template-columns: minmax(0, 1fr); }
+}
+.purchase-line-total > span, .modal-panel .form-note { overflow-wrap: anywhere; }
+.purchase-line-total > .money { white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .purchase-log :is(.invoice-log, .delivery-log) thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .purchase-log :is(.invoice-log, .delivery-log) tr {
+    display: grid;
+    gap: 12px 6px;
+    padding: 16px;
+    border-top: 1px solid #dce4f0;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .purchase-log :is(.invoice-log, .delivery-log) td {
+    grid-column: span 3;
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .purchase-log :is(.invoice-log, .delivery-log) td:nth-child(2) { text-align: right; }
+  .purchase-log :is(.invoice-log, .delivery-log) td[data-label] { grid-column: span 2; text-align: left; }
+  .purchase-log .delivery-log tr td:nth-last-child(-n+2) { grid-column: span 3; }
+  .purchase-log td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: #566982; }
+  .purchase-log .cell-note, .purchase-log td .money { white-space: normal; }
+}
